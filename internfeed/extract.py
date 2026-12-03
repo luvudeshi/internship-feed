@@ -1,7 +1,10 @@
 """Field extraction from job descriptions with Claude (structured JSON output) plus a regex pay check.
 
-Results are cached under cache/extract/ keyed by model + prompt version + title + description,
-so a re-run over unchanged postings makes zero model calls.
+Each posting's own location (its location field and a " - City, ST" title suffix) is masked as
+<LOCATION> before the model sees it, and the cache is keyed on that masked text. Postings that are the
+same text in different cities therefore share ONE model answer (consistent fields, fewer calls), and a
+re-run over unchanged postings makes zero model calls. Evidence quotes containing <LOCATION> are mapped
+back to each posting's own text before grounding.
 """
 from __future__ import annotations
 
@@ -18,7 +21,8 @@ from .string_client import ROOT, load_env
 
 MODEL = "claude-haiku-5-5"
 PRICE_IN, PRICE_OUT = 0.10 / 1e6, 0.50 / 1e6   # $/token, prompts under 100K tokens
-PROMPT_VERSION = "v4"  # v2: categories, term format; v3: grad year != term; v4: verbatim evidence quotes
+PROMPT_VERSION = "v5"  # v2: categories, term format; v3: grad year != term; v4: verbatim evidence quotes;
+                      # v5: model sees location-masked text (one answer per unique text)
 CACHE = ROOT / "cache" / "extract"
 
 CATEGORIES = ["backend", "frontend", "full-stack", "mobile", "ML/AI", "data", "infrastructure",
@@ -180,14 +184,81 @@ def _empty(note: str) -> dict:
     return d
 
 
+# --- location masking / dedupe -------------------------------------------------------------------
+PLACEHOLDER = "<LOCATION>"
+_GENERIC_LOC = {"in-office", "in office", "remote", "hybrid", "office", "hq", "onsite", "on-site",
+                "multiple locations", "anywhere", "global", "flexible"}
+
+
+def location_variants(p) -> list:
+    """The posting's own location strings, longest first, to mask before extraction."""
+    cands = set()
+
+    def add(x: str) -> None:
+        x = x.strip(" .;-\u2013")
+        if len(x) >= 2 and x.lower() not in _GENERIC_LOC:
+            cands.add(x)
+
+    for part in (p.location or "").split(";"):
+        add(part)
+        for piece in part.split(","):
+            add(piece)
+    m = re.search(r"\s[-\u2013\u2014]\s([^-\u2013\u2014]+)$", p.title or "")
+    if m:
+        suffix = m.group(1).strip()
+        pieces = [x.strip() for x in suffix.split(",")]
+        if "," in suffix or any(x in cands for x in pieces):
+            add(suffix)
+            for x in pieces:
+                add(x)
+    return sorted(cands, key=len, reverse=True)
+
+
+_COLLAPSE = re.compile(re.escape(PLACEHOLDER) + r"(?:\s*,\s*(?:" + re.escape(PLACEHOLDER) + r"|[A-Z]{2,3}\b))+")
+
+
+def _mask(text: str, variants: list) -> str:
+    for v in variants:
+        text = re.sub(r"(?<![\w$])" + re.escape(v) + r"(?![\w$])", PLACEHOLDER, text)
+    text = _COLLAPSE.sub(PLACEHOLDER, text)       # "<LOCATION>, US" -> "<LOCATION>"
+    return re.sub(r"[ \t]+", " ", text).strip()
+
+
+def normalise_for_model(p) -> tuple:
+    """(masked title, masked description, variants masked)."""
+    v = location_variants(p)
+    return _mask(p.title or "", v), _mask(p.description or "", v), v
+
+
+def _user_prompt_masked(company: str, title_n: str, desc_n: str) -> str:
+    return (f"Company: {company}\nTitle: {title_n}\nLocation: {PLACEHOLDER}\n\n"
+            f"Description:\n{desc_n}")
+
+
 def _user_prompt(p) -> str:
-    return (f"Company: {p.company}\nTitle: {p.title}\nLocation: {p.location}\n\n"
-            f"Description:\n{p.description}")
+    t, d, _ = normalise_for_model(p)
+    return _user_prompt_masked(p.company, t, d)
 
 
 def _key(p) -> str:
-    raw = json.dumps([MODEL, PROMPT_VERSION, p.title, p.location, p.description])
+    t, d, _ = normalise_for_model(p)
+    raw = json.dumps([MODEL, PROMPT_VERSION, t, d])
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
+
+
+def restore_evidence(quote, p) -> Optional[str]:
+    """Map a quote containing <LOCATION> back to the text at that spot in THIS posting.
+
+    Returns the real excerpt, the quote unchanged if it has no placeholder, or None if it
+    cannot be aligned (grounding then drops the value instead of guessing).
+    """
+    if not quote or PLACEHOLDER not in quote:
+        return quote
+    original = re.sub(r"\s+", " ", f"{p.title}\n{p.description}")
+    pieces = [re.sub(r"\s+", " ", x).strip() for x in quote.split(PLACEHOLDER)]
+    rx = r"(.+?)".join(r"\s*".join(map(re.escape, piece.split(" "))) if piece else "" for piece in pieces)
+    m = re.search(rx, original)
+    return m.group(0).strip() if m else None
 
 
 def _call(client, p) -> tuple:
@@ -210,50 +281,66 @@ def _call(client, p) -> tuple:
 
 
 def extract_all(postings: list, workers: int = 8) -> tuple:
-    """Return ([fields dict per posting, same order], stats)."""
+    """Return ([fields dict per posting, same order], stats).
+
+    One model call per unique location-masked text; the answer is shared by every posting with
+    that text, then grounded against each posting's own original text.
+    """
     stats = {"calls": 0, "cached": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0,
-             "model": MODEL}
-    results: list = [None] * len(postings)
+             "model": MODEL, "postings": len(postings), "unique_texts": 0, "duplicates_shared": 0}
+    groups: dict = {}
+    for i, p in enumerate(postings):
+        groups.setdefault(_key(p), []).append(i)
+    stats["unique_texts"] = len(groups)
+    stats["duplicates_shared"] = len(postings) - len(groups)
+
+    answers: dict = {}
     todo = []
     CACHE.mkdir(parents=True, exist_ok=True)
-    for i, p in enumerate(postings):
-        path = CACHE / f"{_key(p)}.json"
+    for key, idx in groups.items():
+        path = CACHE / f"{key}.json"
         if path.exists():
-            results[i] = json.loads(path.read_text())
+            answers[key] = json.loads(path.read_text())
             stats["cached"] += 1
         else:
-            todo.append(i)
+            todo.append(key)
 
     if todo:
         load_env()
         if not os.environ.get("ANTHROPIC_API_KEY"):
             raise ExtractionError(
-                f"ANTHROPIC_API_KEY is not set: add it to .env to extract {len(todo)} uncached postings")
+                f"ANTHROPIC_API_KEY is not set: add it to .env to extract {len(todo)} uncached texts")
         import anthropic
         client = anthropic.Anthropic()
 
-        def work(i):
+        def work(key):
             try:
-                return i, _call(client, postings[i])
+                return key, _call(client, postings[groups[key][0]])
             except anthropic.APIError as e:
-                return i, (_empty(f"API error: {type(e).__name__}"), (0, 0))
+                return key, (_empty(f"API error: {type(e).__name__}"), (0, 0))
 
         with ThreadPoolExecutor(max_workers=workers) as ex:
-            for i, (fields, (tin, tout)) in ex.map(work, todo):
+            for key, (fields, (tin, tout)) in ex.map(work, todo):
                 stats["calls"] += 1
                 stats["input_tokens"] += tin
                 stats["output_tokens"] += tout
-                results[i] = fields
+                answers[key] = fields
                 if "extraction_note" not in fields:   # don't cache failures
-                    (CACHE / f"{_key(postings[i])}.json").write_text(json.dumps(fields))
+                    (CACHE / f"{key}.json").write_text(json.dumps(fields))
 
-    for i, p in enumerate(postings):
-        rx = regex_pay(p.description)
-        raw = dict(results[i])
-        raw["pay_regex"] = rx
-        raw["pay_regex_agrees"] = _pay_agrees(raw, rx)
-        # Grounding runs on every run (after the cache), so rule changes never need new model calls.
-        results[i] = ground(raw, f"{p.title}\n{p.description}", p.extra,
-                            rx if rx and rx.get("unit") else None)
+    results: list = [None] * len(postings)
+    for key, idx in groups.items():
+        for i in idx:
+            p = postings[i]
+            raw = dict(answers[key])
+            raw["shared_with"] = len(idx) - 1
+            for ev in ("pay_evidence", "work_mode_evidence"):
+                raw[ev] = restore_evidence(raw.get(ev), p)
+            rx = regex_pay(p.description)
+            raw["pay_regex"] = rx
+            raw["pay_regex_agrees"] = _pay_agrees(raw, rx)
+            # Grounding runs on every run (after the cache) against this posting's ORIGINAL text.
+            results[i] = ground(raw, f"{p.title}\n{p.description}", p.extra,
+                                rx if rx and rx.get("unit") else None)
     stats["cost_usd"] = round(stats["input_tokens"] * PRICE_IN + stats["output_tokens"] * PRICE_OUT, 4)
     return results, stats

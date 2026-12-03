@@ -34,6 +34,8 @@ def run(args) -> int:
     else:
         from .extract import extract_all  # lazy: --no-llm works without a Claude key
         fields, claude_stats = extract_all(postings)
+    from .grounding import audit
+    grounding = audit(postings, fields)
 
     records = [store.normalise(p, f) for p, f in zip(postings, fields)]
     shown = records if (args.all or args.no_llm) else [r for r in records if r.get("technical") is not False]
@@ -48,6 +50,7 @@ def run(args) -> int:
         "total_openings": len(records), "shown": len(shown),
         "string_requests": client.requests_made, "string_cache_hits": client.cache_hits,
         "string_billed": client.billed, "claude": claude_stats,
+        "grounding": {k: v for k, v in grounding.items() if k != "failures"} | {"failures": len(grounding["failures"])},
         "diff": None if d is None else {k: len(v) for k, v in d.items()},
     }
 
@@ -75,7 +78,12 @@ def run(args) -> int:
     print(f"Claude: {claude_stats.get('calls', 0)} calls, {claude_stats.get('cached', 0)} cached, "
           f"{claude_stats.get('input_tokens', 0)} in / {claude_stats.get('output_tokens', 0)} out tokens, "
           f"${claude_stats.get('cost_usd', 0):.4f}")
-    return 0
+    g = grounding
+    print(f"Grounding: pay {sum(g['pay'].values())} {g['pay']}, work mode {sum(g['work_mode'].values())} "
+          f"{g['work_mode']}, dropped as ungrounded {g['dropped']}, failed re-check {len(g['failures'])}")
+    for row in g["failures"]:
+        print("  !", row)
+    return 2 if g["failures"] else 0
 
 
 def main(argv=None) -> int:

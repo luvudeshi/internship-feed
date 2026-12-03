@@ -70,7 +70,7 @@ def number_forms(x: float) -> list:
 
 def number_in(x: float, text: str) -> bool:
     t = norm(text)
-    return any(re.search(r"(?<![\d,.])" + re.escape(f.lower()) + r"(?![\d])", t) for f in number_forms(x))
+    return any(re.search(r"(?<![\d,.])" + re.escape(f.lower()) + r"(?![\d]|[.,]\d)", t) for f in number_forms(x))
 
 
 BOARD_MODES = {"onsite": "onsite", "on-site": "onsite", "on site": "onsite", "in office": "onsite",
@@ -90,6 +90,101 @@ def board_work_mode(extra: dict) -> Optional[str]:
             if word in v:
                 return mode
     return None
+
+
+
+# --- money amounts: a number only counts as pay if a currency marker is attached to it ----------
+_CUR_PREFIX = r"(?P<pre>US\$|USD\s?|C\$|CA\$|CAD\s?|S\$|SGD\s?|A\$|AUD\s?|€|EUR\s?|£|GBP\s?|\$)"
+_AMT = r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s?(?P<k>[kK]\b)?"
+_CUR_SUFFIX = r"\s?(?P<suf>USD|CAD|SGD|AUD|EUR|GBP)\b"
+_AMT2 = _AMT.replace("?P<num>", "?P<num2>").replace("?P<k>", "?P<k2>")
+_MONEY = re.compile(rf"{_CUR_PREFIX}\s?{_AMT}|{_AMT2}{_CUR_SUFFIX}")
+_RANGE_TAIL = re.compile(r"\s*(?:-|to)\s*(?:US\$|C\$|S\$|A\$|\$|€|£)?\s?(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s?(?P<k>[kK]\b)?")
+_CODES = {"US$": "USD", "USD": "USD", "C$": "CAD", "CA$": "CAD", "CAD": "CAD", "S$": "SGD", "SGD": "SGD",
+          "A$": "AUD", "AUD": "AUD", "€": "EUR", "EUR": "EUR", "£": "GBP", "GBP": "GBP", "$": "$"}
+_DOLLARS = {"USD", "CAD", "SGD", "AUD", "NZD", "HKD"}
+UNIT_WORDS = {
+    "hour": r"\bhour|\bhr\b|\bhourly\b|/\s?h\b",
+    "week": r"\bweek|\bwk\b|\bweekly\b",
+    "month": r"\bmonth|\bmo\b|\bmonthly\b",
+    "year": r"\byear|\byr\b|\bannual|\bannum\b|\bannually\b|\bannualized\b",
+}
+
+
+def _val(num: str, k: Optional[str]) -> float:
+    v = float(num.replace(",", ""))
+    return v * 1000 if k else v
+
+
+def money_amounts(quote: str) -> list:
+    """[(value, currency code or "$")] for every currency-marked amount in `quote` (incl. "$45-60")."""
+    q = (quote or "").replace("–", "-").replace("—", "-")
+    out = []
+    for m in _MONEY.finditer(q):
+        marker = (m.group("pre") or m.group("suf") or "").strip()
+        code = _CODES.get(marker if marker in ("€", "£") else marker.upper(), "$")
+        num, k = (m.group("num"), m.group("k")) if m.group("pre") else (m.group("num2"), m.group("k2"))
+        out.append((_val(num, k), code))
+        tail = _RANGE_TAIL.match(q, m.end())
+        if tail:
+            out.append((_val(tail.group("num"), tail.group("k") or k), code))
+    return out
+
+
+def _same(a: float, b: float) -> bool:
+    return abs(a - b) <= 0.005 * max(abs(a), abs(b), 1)
+
+
+def check_pay(f: dict) -> str:
+    """'text' if the pay fields are supported by f['pay_evidence'], else the reason they are not.
+
+    May clear pay_unit / pay_currency (set to None) when the quote doesn't state them.
+    """
+    ev = f.get("pay_evidence") or ""
+    amounts = money_amounts(ev)
+    lo, hi = f.get("pay_min"), f.get("pay_max")
+    if lo is not None and hi is not None and lo > hi:
+        return "dropped: pay_min > pay_max"
+    for v in (lo, hi):
+        if v is not None and not any(_same(v, a) for a, _ in amounts):
+            return "dropped: number not a money amount in evidence quote"
+    # currency must agree with the marker(s) on the matched amounts
+    used = {c for a, c in amounts if any(v is not None and _same(v, a) for v in (lo, hi))}
+    cur = (f.get("pay_currency") or "").upper() or None
+    if cur:
+        ok = cur in used or ("$" in used and cur in _DOLLARS)
+        if not ok:
+            if used - {"$"}:
+                return "dropped: currency contradicts evidence quote"
+            f["pay_currency"] = None
+    elif used and used != {"$"} and len(used) == 1:
+        f["pay_currency"] = next(iter(used))
+    # unit must be stated in the quote; a different stated unit is a contradiction
+    unit = f.get("pay_unit")
+    stated = {u for u, rx in UNIT_WORDS.items() if re.search(rx, ev, re.I)}
+    if unit and unit not in stated:
+        if stated:
+            return "dropped: unit contradicts evidence quote"
+        f["pay_unit"] = None
+    elif not unit and len(stated) == 1:
+        f["pay_unit"] = next(iter(stated))
+    return "text"
+
+
+MODE_CUES = {
+    "remote": r"\bremote|work from (?:home|anywhere)|\bwfh\b",
+    "hybrid": r"\bhybrid\b|\bdays? (?:a|per|each) week\b",
+    "onsite": r"\boffice\b|\bon-?site\b|\bin[- ]person\b|\bpresent at\b|\bon location\b",
+}
+
+
+def mode_supported(mode: str, quote: str) -> bool:
+    """The label must be one the quote can support (e.g. 'remote' needs a remote cue)."""
+    q = norm(quote)
+    if mode == "hybrid":
+        return bool(re.search(MODE_CUES["hybrid"], q)) or (
+            bool(re.search(MODE_CUES["remote"], q)) and bool(re.search(MODE_CUES["onsite"], q)))
+    return bool(re.search(MODE_CUES.get(mode, r"$^"), q))
 
 
 _DAYS = re.compile(r"\b([1-5])\s*(?:-|to)?\s*([1-5])?\s*days?\s*(?:a|per|each)\s*week\b")
@@ -121,20 +216,22 @@ def ground(fields: dict, description: str, extra: Optional[dict] = None,
     if nums:
         if not quote_in_text(ev, description):
             reason = "dropped: no verbatim evidence quote" if not ev else "dropped: evidence quote not in text"
-        elif not all(number_in(v, ev) for v in nums):
-            reason = "dropped: number not in evidence quote"
         else:
-            reason = "text"
+            reason = check_pay(f)
         if reason != "text":
             f["pay_dropped"] = {k: f.get(k) for k in PAY_FIELDS}
             for k in PAY_FIELDS:
                 f[k] = None
             f["pay_evidence"] = None
         f["pay_source"] = reason
-    elif regex_pay:
-        f.update(pay_min=regex_pay["min"], pay_max=regex_pay["max"], pay_unit=regex_pay["unit"],
-                 pay_currency=f.get("pay_currency") or "USD", pay_source="regex",
-                 pay_evidence=regex_pay.get("match"))
+    elif regex_pay and regex_pay.get("match"):
+        cand = dict(f, pay_min=regex_pay["min"], pay_max=regex_pay["max"], pay_unit=regex_pay["unit"],
+                    pay_currency=None, pay_evidence=regex_pay["match"])
+        if regex_pay["min"] == regex_pay["max"] or check_pay(cand) != "text" or not cand.get("pay_unit"):
+            # single-figure or unit-less regex hits are too ambiguous to publish without the model
+            f["pay_source"], f["pay_evidence"] = None, None
+        else:
+            f.update({k: cand[k] for k in PAY_FIELDS}, pay_source="regex", pay_evidence=cand["pay_evidence"])
     else:
         f["pay_source"] = None
         f["pay_evidence"] = None
@@ -147,7 +244,12 @@ def ground(fields: dict, description: str, extra: Optional[dict] = None,
             f["work_mode_model"] = f["work_mode"]
         f["work_mode"], f["work_mode_source"] = board, "board"
     elif f.get("work_mode"):
-        if quote_in_text(mev, description):
+        if quote_in_text(mev, description) and not mode_supported(f["work_mode"], mev) \
+                and not mode_from_days(mev):
+            f["work_mode_dropped"] = f["work_mode"]
+            f["work_mode"], f["work_mode_evidence"] = None, None
+            f["work_mode_source"] = "dropped: label not supported by evidence quote"
+        elif quote_in_text(mev, description):
             f["work_mode_source"] = "text"
             by_days = mode_from_days(mev)
             if by_days and by_days != f["work_mode"]:
@@ -159,3 +261,39 @@ def ground(fields: dict, description: str, extra: Optional[dict] = None,
     else:
         f["work_mode_source"], f["work_mode_evidence"] = None, None
     return f
+
+
+def audit(postings: list, fields: list) -> dict:
+    """Independently re-check every published pay / work-mode value. Run on every CLI run.
+
+    Returns counts per source, values dropped as ungrounded, and `failures`: published values that
+    do not pass re-verification (must be 0; the CLI exits non-zero otherwise).
+    """
+    out = {"pay": {}, "work_mode": {}, "dropped": 0, "failures": []}
+    for p, f in zip(postings, fields):
+        if not f:
+            continue
+        text = f"{p.title}\n{p.description}"
+        label = f"{p.company}:{p.source_id}"
+        nums = [v for v in (f.get("pay_min"), f.get("pay_max")) if v is not None]
+        if nums:
+            src = f.get("pay_source")
+            out["pay"][src] = out["pay"].get(src, 0) + 1
+            ev = f.get("pay_evidence") or ""
+            amts = money_amounts(ev)
+            ok = src in ("text", "regex") and quote_in_text(ev, text) and \
+                all(any(_same(v, a) for a, _ in amts) for v in nums)
+            if not ok:
+                out["failures"].append((label, "pay", nums, ev))
+        mode = f.get("work_mode")
+        if mode:
+            src = f.get("work_mode_source")
+            out["work_mode"][src] = out["work_mode"].get(src, 0) + 1
+            ev = f.get("work_mode_evidence")
+            ok = (src == "board" and board_work_mode(p.extra) == mode) or (
+                src == "text" and quote_in_text(ev, text)
+                and (mode_supported(mode, ev) or mode_from_days(ev) == mode))
+            if not ok:
+                out["failures"].append((label, "work_mode", mode, ev))
+        out["dropped"] += bool(f.get("pay_dropped")) + bool(f.get("work_mode_dropped"))
+    return out

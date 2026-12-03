@@ -115,18 +115,38 @@ These rules are general, in `internfeed/grounding.py`. They don't depend on any 
 - **One quote, one label.** A quote that states in-office days per week always gets the same label: 5 days is onsite, fewer is hybrid. Without this rule, the same Cloudflare sentence was labelled onsite in Austin and hybrid in London.
 - **What the output records:** each opening has `pay_source`, `pay_evidence`, `work_mode_source` and `work_mode_evidence`, so every value can be traced to its source.
 
-`python eval/evidence.py` independently re-checks every value in the output. Latest result over 148 openings:
+Every `python -m internfeed run` re-checks every published value with independent code (`grounding.audit`). It prints the result and exits with code 2 if any value fails. `python eval/evidence.py` gives the same check with quotes. Latest run over 148 openings:
 
 | | Count |
 |---|---|
 | Pay from a verbatim quote | 116 |
 | Pay empty | 32 |
 | Work mode from the board's field | 46 |
-| Work mode from a verbatim quote | 9 |
-| Work mode empty | 93 |
+| Work mode from a verbatim quote | 8 |
+| Values dropped as ungrounded | 1 (NVIDIA JR2029523: the model said onsite, but nothing in the text says so) |
 | Values failing re-verification | **0** |
 
-`tests/test_grounding.py` tests these rules on synthetic text rather than real listings. It covers an invented number, a paraphrased quote, a missing quote, number formats, dash and quote normalisation, the days-per-week labels, and board-field precedence.
+## Deduplication across cities
+
+Before extraction, each posting's own location is masked in its title and description as `<LOCATION>`: its city, state, country and any title suffix such as " - London, UK". The cache key is then the masked text. Postings with the same text in different cities share **one** Claude answer, so they can't get different categories or fields. Evidence quotes containing `<LOCATION>` are mapped back to each posting's own sentence before grounding. If that fails, the value is dropped rather than guessed.
+
+Latest run: 148 postings collapse to 128 unique texts, so 128 Claude calls for $0.063 instead of 148. Two duplicate groups that previously disagreed now agree: Cloudflare's Austin and London software engineer interns were backend and full-stack, and Palantir's Defense Tech interns were split as well.
+
+## How it is tested
+
+| Layer | What it shows | Where |
+|---|---|---|
+| Example tests | parsers, intern rule, diff, pay regex, deduplication keys and quote restoration, grounding cases | `tests/` (52 tests) |
+| **Property-based tests** | For about 1,500 random postings and random model answers per property (right, off by one, invented numbers, edited or invented quotes, wrong units, currencies and modes; traps such as relocation bonuses, full-time salaries, years, headcounts and company policy), six properties hold. A published pay number is always a currency-marked amount in a real quote (P1). Unit and currency are stated in the quote (P2). Work mode comes from the board, or a real quote that supports the label (P3). Nothing is invented (P4). The check is idempotent (P5). Any changed number is rejected (P6). | `tests/test_grounding_properties.py` |
+| **Adversarial set, real model** | 18 synthetic postings from invented companies, each built around one trap, run through the real Claude prompt and the grounding check. Result: **17/18**. | `eval/adversarial.py` |
+| Hand labels | 15 real postings labelled by hand: **164/165** fields | `eval/score.py` |
+| Audit on every run | Every published value is re-checked on every run, including runs on new listings | `grounding.audit` |
+
+**What this does and doesn't establish:**
+- **Established:** a pay or work-mode value is never published without real supporting text in the posting, or the board's own field. This is guaranteed by the check, not by the model behaving, and the property tests exercise it on thousands of random inputs.
+- **Not established: that the supporting text is about this role.** The one adversarial failure is the model quoting "Our team works from our San Francisco office" to output `onsite` where the expected answer was empty. The quote is real, so the check accepts it. Whether a real sentence applies to this role is a judgement that only evals measure.
+- **Not established: that nothing is missed.** A value stated in the text can still come out empty. The adversarial set had 0 misses and the regex fallback catches some, but recall isn't guaranteed.
+- **The prompt alone isn't reliable for rules.** The v5 re-extraction again read "must be graduating in 2027" as the term, despite the prompt rule. A deterministic guard in `store.normalise` now handles it: a bare-year term that equals a graduation year and isn't in the title.
 
 ## Extraction accuracy
 
@@ -137,7 +157,7 @@ These rules are general, in `internfeed/grounding.py`. They don't depend on any 
 | term, season, year, pay min/max/unit, visa, grad years, technical | 15/15 |
 | work_mode | 15/15 |
 | category | 14/15 (an NVIDIA compiler role is labelled "other"; the model says backend, which the v3 definitions support) |
-| **overall** | **164/165 (99.4%)** with prompt v4 and grounding |
+| **overall** | **164/165 (99.4%)** with prompt v5, grounding and deduplication |
 
 How it improved, from prompt `v1` to `v4`:
 - **v1** scored 160/165, and `year` was 7/11 until a deterministic year fallback was added.

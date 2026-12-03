@@ -35,3 +35,16 @@ def test_diff_identical_runs():
     rows = [row("1"), row("2")]
     d = store.diff(rows, [dict(r) for r in rows])
     assert not d["new"] and not d["closed"] and not d["changed"]
+
+
+def test_grad_year_is_not_the_term():
+    from types import SimpleNamespace
+    from internfeed.store import normalise
+    p = SimpleNamespace(company="X", title="Software Engineer, Internship", location="NY", date_posted=None,
+                        apply_url="u", source="lever", source_id="1", extra={})
+    r = normalise(p, {"term": "2027", "year": 2027, "grad_years": [2027]})
+    assert r["term"] is None and r["year"] is None
+    # but a year that is in the title is the internship's year
+    p2 = SimpleNamespace(**{**p.__dict__, "title": "Software Engineer Intern (2027)"})
+    r2 = normalise(p2, {"term": "2027", "year": 2027, "grad_years": [2027]})
+    assert r2["term"] == "2027" and r2["year"] == 2027

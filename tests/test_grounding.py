@@ -28,7 +28,7 @@ def test_invented_number_is_dropped():
     f = ground(fields(pay_min=45, pay_max=75, pay_unit="hour",
                       pay_evidence="the hourly rate for this internship is $45 – $60 per hour"), DESC)
     assert f["pay_min"] is None and f["pay_max"] is None
-    assert f["pay_source"] == "dropped: number not in evidence quote"
+    assert f["pay_source"] == "dropped: number not a money amount in evidence quote"
     assert f["pay_dropped"]["pay_max"] == 75
 
 

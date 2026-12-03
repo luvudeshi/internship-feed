@@ -14,8 +14,8 @@ It normalises them into one list (table, `out/openings.json`, and a filterable `
 - **Output:** 148 internships, 112 of them technical. Non-technical ones are shown with `--all`.
 - **Cost:** a full run from scratch is 84 String requests (target was under 150). Claude used 148 calls for $0.067 (target was under $2). Both counts are printed at the end of every run.
 - **Second run:** 0 new, 0 closed, 0 changed, with 0 Claude calls (cached by description hash). After fixing the Workday filter, the next run correctly reported 2 new NVIDIA postings.
-- **Accuracy:** 15 hand-labelled descriptions scored 164/165 (99.4%) on 11 fields (prompt v4 with grounding). The one miss is a category judgment call. 4 Palantir work-mode labels were corrected to `onsite` after I checked Lever's structured field; the reason is recorded in `eval/labels.json`.
-- **Tests:** 39 pytest tests run offline from trimmed, saved String responses. They cover the 3 parsers, the intern rule (14 cases), HTML cleanup, Workday dates, the pay regex, the diff, and pay and work-mode grounding (14 synthetic cases). All pass.
+- **Accuracy:** 15 hand-labelled descriptions scored 164/165 (99.4%) on 11 fields (prompt v5 with grounding and deduplication). The one miss is a category judgment call. 4 Palantir work-mode labels were corrected to `onsite` after I checked Lever's structured field; the reason is recorded in `eval/labels.json`.
+- **Tests:** 52 pytest tests, including 6 property-based tests that each run about 1,500 random postings and model answers, run offline from trimmed, saved String responses. They cover the 3 parsers, the intern rule (14 cases), HTML cleanup, Workday dates, the pay regex, the diff, and pay and work-mode grounding (14 synthetic cases). All pass.
 
 ## AI output I checked or corrected
 - **`year`:** the model left it null on 4 of 11 scored postings, even though the term or title said "2027". I added a deterministic fallback that takes the year from the term, then the title, but never from the description. Accuracy went from 64% to 100%.
@@ -30,10 +30,14 @@ It normalises them into one list (table, `out/openings.json`, and a filterable `
 
 - **Pay and work mode grounding:** values are kept only if a verbatim quote supports them, and every pay number must be inside that quote. A board's structured work-mode field takes precedence (`internfeed/grounding.py`). `eval/evidence.py` re-checks all 148 openings: 116 pay values and 55 work-mode values are backed by a quote or the board, 0 fail, and the rest are empty because the text doesn't say. Building this exposed one inconsistency: the same Cloudflare sentence was labelled onsite in one city and hybrid in another. A days-per-week rule now gives one quote one label.
 
+- **Testing for "always", not just examples:** property-based tests, an 18-case adversarial set run through the real model (17/18), and a grounding audit built into every run (0 failures). Writing them found 3 real bugs in my earlier check. Hourly $45 was accepted from "$45,000". Non-money numbers such as years counted as pay. Units and currencies were never checked. All three are fixed.
+- **Deduplication:** same-text postings across cities now share one Claude answer (148 postings, 128 calls). That fixed Cloudflare Austin and London getting different categories.
+
 ## Failure case
 NVIDIA JR2028607's title says "Summer 2027", but the description body says "for a 2021 internship", a stale template. Taking the year from the description would be wrong, which is why the year fallback uses only the term and title. The model also called this compiler role "backend", while my label says "other".
 
 ## Known gaps
+- Grounding proves a value has real supporting text, not that the text is about this role. Adversarial case adv03 quotes a team-office sentence as `onsite` where empty was expected.
 - Palantir has evergreen postings dated 2016–2022 (Lever `createdAt`). The dates are accurate but don't show when the current hiring cycle opened.
 - NVIDIA is limited to the US: 77 of about 229 worldwide, to stay within the request budget.
 - The pay regex handles $/USD/CAD only; Cloudflare's € pay is extracted only by the LLM.

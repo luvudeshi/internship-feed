@@ -1,0 +1,4 @@
+# file: /Users/luvudeshi/Downloads/string/internfeed/sources/greenhouse.py
+# hypothesis_version: 6.141.1
+
+['absolute_url', 'content', 'date_field', 'first_published', 'greenhouse', 'id', 'intern_reason', 'jobs', 'location', 'meta', 'name', 'title', 'total', 'updated_at']

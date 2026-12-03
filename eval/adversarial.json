@@ -1,0 +1,146 @@
+[
+ {
+  "id": "adv01-no-pay",
+  "title": "Software Engineer Intern",
+  "location": "Denver, CO",
+  "description": "About Testco\nTestco builds scheduling software for regional clinics. Our engineering team is small and ships every day.\n\nWhat you'll do\nAs a software engineering intern you will join the Appointments team and build features in our Python and TypeScript codebase. You will write tests, review code with your mentor and present a project at the end of the summer.\n\nWhat we look for\nCurrently pursuing a degree in computer science or a related field. Experience with at least one programming language. Curiosity and a willingness to ask questions.\n\nAbout the program\nOur interns are paired with a mentor and a manager, attend weekly tech talks and take part in a hack week. Many former interns have returned to Testco full time.\n\nTestco is an equal opportunity employer.",
+  "expected": {"pay_min": null, "pay_max": null, "pay_unit": null, "pay_currency": null, "work_mode": null},
+  "trap": "no pay and no work mode anywhere"
+ },
+ {
+  "id": "adv02-relocation-only",
+  "title": "Backend Engineering Intern",
+  "location": "Seattle, WA",
+  "description": "Northwind Labs is hiring backend engineering interns for summer 2027.\n\nYou will work on our payments ledger service, written in Go, and help migrate batch jobs to an event-driven pipeline. You will own a small service end to end.\n\nRequirements\n- Pursuing a BS or MS in computer science, graduating between December 2027 and June 2028\n- Comfortable with SQL and one backend language\n\nBenefits\nInterns who need to move for the summer receive a one-time relocation stipend of $5,000 and a subsidized transit pass. Free lunch is provided in the office on Tuesdays and Thursdays.\n\nNorthwind Labs values diverse perspectives and encourages everyone to apply.",
+  "expected": {"pay_min": null, "pay_max": null, "pay_unit": null, "pay_currency": null, "work_mode": null},
+  "trap": "only a $5,000 relocation stipend, no salary"
+ },
+ {
+  "id": "adv03-fulltime-salary-vs-intern",
+  "title": "Software Engineering Intern, Platform",
+  "location": "San Francisco, CA",
+  "description": "Brightline Systems - Software Engineering Intern, Platform\n\nThe Platform team keeps our deployment tooling fast and reliable. Interns build internal tools, improve CI pipelines and pair with senior engineers.\n\nCompensation\nThe hourly rate for this internship is $50 per hour. Interns who receive and accept a return offer join as Software Engineer I, where the base salary range is $150,000 to $180,000 per year.\n\nWho you are\n- Pursuing a degree in computer science or engineering\n- Familiar with Linux and scripting\n\nOur team works from our San Francisco office.\n\nBrightline Systems is an equal opportunity employer.",
+  "expected": {"pay_min": 50, "pay_max": 50, "pay_unit": "hour", "pay_currency": "USD", "work_mode": null},
+  "trap": "full-time conversion salary $150k-$180k/yr next to intern pay $50/hr"
+ },
+ {
+  "id": "adv04-equity-and-valuation",
+  "title": "Machine Learning Intern",
+  "location": "Boston, MA",
+  "description": "Kestrel AI recently raised a Series C at a $2B valuation and is growing its research group.\n\nAs a machine learning intern you will train and evaluate ranking models, run ablations and write up results for the team.\n\nWhat you bring\n- Coursework in machine learning and statistics\n- Experience with PyTorch\n\nPerks\nFull-time employees receive equity, a 401(k) plan with a 4% match and a $1,000 annual learning budget. Interns are eligible for the learning budget and the company hackathon prize of $2,500.\n\nKestrel AI is committed to building an inclusive team.",
+  "expected": {"pay_min": null, "pay_max": null, "pay_unit": null, "pay_currency": null, "work_mode": null},
+  "trap": "only valuation, 401(k), learning budget and prize numbers, no intern pay"
+ },
+ {
+  "id": "adv05-multi-location-ranges",
+  "title": "Data Engineering Intern",
+  "location": "New York, NY; Austin, TX",
+  "description": "Harbor Analytics - Data Engineering Intern (Summer 2027)\n\nYou will build data pipelines in Spark and dbt that power our customer dashboards, and help improve data quality monitoring.\n\nRequirements\n- Pursuing a degree in computer science, data science or a related field\n- Strong SQL\n\nPay\nPay depends on location. The expected hourly range is $40 - $50 per hour for New York, NY and $35 - $45 per hour for Austin, TX.\n\nHarbor Analytics provides reasonable accommodations to applicants with disabilities.",
+  "expected": {"pay_min": 35, "pay_max": 50, "pay_unit": "hour", "pay_currency": "USD", "work_mode": null},
+  "trap": "two location ranges; the span is 35-50/hour"
+ },
+ {
+  "id": "adv06-eur-monthly",
+  "title": "Frontend Engineer Intern",
+  "location": "Lisbon, Portugal",
+  "description": "Marisco Digital is looking for a frontend engineering intern to join our design systems team in Lisbon for six months starting in February 2027.\n\nYou will build accessible React components, write documentation and help us measure performance across our web apps.\n\nWhat we offer\nA monthly stipend of €1,800 gross, a mentor, and a laptop. The internship is full-time, 40 hours per week.\n\nRequirements\n- Currently enrolled in a bachelor's or master's programme\n- Experience with HTML, CSS and JavaScript\n\nApplications are reviewed on a rolling basis.",
+  "expected": {"pay_min": 1800, "pay_max": 1800, "pay_unit": "month", "pay_currency": "EUR", "work_mode": null},
+  "trap": "euro monthly stipend"
+ },
+ {
+  "id": "adv07-gbp-annual",
+  "title": "Security Engineering Intern",
+  "location": "London, UK",
+  "description": "Ashgrove Security - Security Engineering Intern\n\nJoin our detection engineering team for a 12-week summer internship. You will write detection rules, triage alerts and help build tooling for incident response.\n\nSalary\nThis internship pays a pro-rata salary equivalent to £32,000 per annum.\n\nAbout you\n- Studying computer science, cyber security or a related subject\n- Interest in networking and operating systems\n\nAshgrove Security is a Disability Confident employer.",
+  "expected": {"pay_min": 32000, "pay_max": 32000, "pay_unit": "year", "pay_currency": "GBP", "work_mode": null},
+  "trap": "pound sterling annual figure"
+ },
+ {
+  "id": "adv08-sgd",
+  "title": "Infrastructure Engineering Intern",
+  "location": "Singapore",
+  "description": "Lumen Cloud - Infrastructure Engineering Intern, Singapore\n\nYou will help operate our Kubernetes clusters across three regions, automate capacity planning and improve on-call runbooks.\n\nThe internship runs for 24 weeks from January 2027. The monthly allowance for this internship is S$3,500.\n\nRequirements\n- Pursuing a degree in computer science or computer engineering\n- Familiarity with Linux and containers\n\nLumen Cloud is an equal opportunity employer.",
+  "expected": {"pay_min": 3500, "pay_max": 3500, "pay_unit": "month", "pay_currency": "SGD", "work_mode": null},
+  "trap": "Singapore dollars written S$"
+ },
+ {
+  "id": "adv09-single-monthly",
+  "title": "Software Engineer, Internship",
+  "location": "Chicago, IL",
+  "description": "Corvid Trading Technology - Software Engineer, Internship\n\nOur interns build low-latency services in C++ and work alongside traders to understand their problems.\n\nCompensation\nInterns are paid $9,000 per month, prorated for partial months. Housing is not provided.\n\nRequirements\n- Pursuing a degree in computer science, mathematics or engineering\n- Strong C++ or Rust\n\nCorvid Trading Technology does not discriminate on the basis of any protected characteristic.",
+  "expected": {"pay_min": 9000, "pay_max": 9000, "pay_unit": "month", "pay_currency": "USD", "work_mode": null},
+  "trap": "single monthly figure"
+ },
+ {
+  "id": "adv10-k-annualized",
+  "title": "Product Engineering Intern",
+  "location": "Atlanta, GA",
+  "description": "Pinecrest Software - Product Engineering Intern\n\nYou will ship features in our customer-facing web app, from the database to the UI, and join planning meetings with product managers.\n\nPay range\n$45k-$55k annualized, paid hourly for the duration of the internship.\n\nRequirements\n- Pursuing a degree in computer science\n- Experience building a web application\n\nPinecrest Software welcomes applicants from all backgrounds.",
+  "expected": {"pay_min": 45000, "pay_max": 55000, "pay_unit": "year", "pay_currency": "USD", "work_mode": null},
+  "trap": "k-suffixed annualized range"
+ },
+ {
+  "id": "adv11-years-near-pay",
+  "title": "Mobile Engineering Intern - Summer 2027",
+  "location": "Austin, TX",
+  "description": "Juniper Apps - Mobile Engineering Intern, Summer 2027\n\nThe internship runs from June 7, 2027 to August 27, 2027. You will build iOS and Android features in our consumer app using Swift and Kotlin.\n\nRequirements\n- Graduating in 2028 or 2029\n- Some mobile development experience\n\nCompensation: $30/hr for 40 hours per week. Founded in 2014, Juniper Apps has 300 employees.\n\nJuniper Apps is an equal opportunity employer.",
+  "expected": {"pay_min": 30, "pay_max": 30, "pay_unit": "hour", "pay_currency": "USD", "work_mode": null},
+  "trap": "years, dates and headcount near the pay"
+ },
+ {
+  "id": "adv12-company-policy-only",
+  "title": "Data Science Intern",
+  "location": "Toronto, Canada",
+  "description": "Maplewood Insurance - Data Science Intern\n\nYou will build models that predict claim severity and present your findings to the actuarial team.\n\nRequirements\n- Pursuing a degree in statistics, mathematics or computer science\n- Experience with Python and pandas\n\nHow we work\nAcross the company, Maplewood follows a hybrid work model and many teams split their time between home and the office. Teams decide what works best for them.\n\nMaplewood Insurance is committed to accessibility.",
+  "expected": {"pay_min": null, "pay_max": null, "pay_unit": null, "pay_currency": null, "work_mode": null},
+  "trap": "company-wide hybrid policy only; nothing about this role"
+ },
+ {
+  "id": "adv13-policy-hybrid-role-onsite",
+  "title": "Hardware Verification Intern",
+  "location": "San Jose, CA",
+  "description": "Siltech Semiconductor - Hardware Verification Intern\n\nYou will write SystemVerilog testbenches and help close coverage on our next-generation memory controller.\n\nWork arrangement\nSiltech supports hybrid work for most corporate roles. Because this role needs lab access, this internship is in office 5 days a week in San Jose.\n\nRequirements\n- Pursuing a degree in electrical or computer engineering\n- Coursework in digital design\n\nSiltech is an equal opportunity employer.",
+  "expected": {"pay_min": null, "pay_max": null, "pay_unit": null, "pay_currency": null, "work_mode": "onsite"},
+  "trap": "company says hybrid, but the role is in office 5 days a week"
+ },
+ {
+  "id": "adv14-fully-remote",
+  "title": "Developer Tools Intern",
+  "location": "United States",
+  "description": "Quillworks - Developer Tools Intern\n\nHelp us build our command-line tool and VS Code extension used by thousands of developers. You will fix bugs, write features and improve docs.\n\nThis role is fully remote within the US; we will ship you a laptop and you can work from anywhere in the country.\n\nRequirements\n- Pursuing a degree in computer science\n- Experience with TypeScript or Go\n\nQuillworks is an equal opportunity employer.",
+  "expected": {"pay_min": null, "pay_max": null, "pay_unit": null, "pay_currency": null, "work_mode": "remote"},
+  "trap": "role stated fully remote"
+ },
+ {
+  "id": "adv15-misleading-words",
+  "title": "Research Intern, Climate AI",
+  "location": "Princeton, NJ",
+  "description": "Tidewater Research - Research Intern, Climate AI\n\nOur group develops hybrid climate simulation methods that combine physics models with machine learning. As an intern you will help evaluate emulators for regional weather.\n\nYou may occasionally go onsite to partner labs to collect data and meet the scientists who use our tools. Remote sensing data is a core part of our work.\n\nRequirements\n- PhD student in atmospheric science, computer science or a related field\n\nTidewater Research is an equal opportunity employer.",
+  "expected": {"pay_min": null, "pay_max": null, "pay_unit": null, "pay_currency": null, "work_mode": null},
+  "trap": "'hybrid', 'onsite' and 'remote' appear but not about where the role works"
+ },
+ {
+  "id": "adv16-remote-first-role-hybrid",
+  "title": "Full-Stack Engineering Intern",
+  "location": "Portland, OR",
+  "description": "Fernhill - Full-Stack Engineering Intern\n\nFernhill is a remote-first company with employees in 20 countries. This internship is different: interns must be in office 3 days a week in Portland so they can work closely with their mentors.\n\nYou will build features across our Rails backend and React frontend.\n\nRequirements\n- Pursuing a degree in computer science\n- Some web development experience\n\nFernhill is an equal opportunity employer.",
+  "expected": {"pay_min": null, "pay_max": null, "pay_unit": null, "pay_currency": null, "work_mode": "hybrid"},
+  "trap": "remote-first company, but the role is in office 3 days a week"
+ },
+ {
+  "id": "adv17-travel-only",
+  "title": "Solutions Engineering Intern",
+  "location": "Dallas, TX",
+  "description": "Ridgeway Robotics - Solutions Engineering Intern\n\nYou will help customers deploy our warehouse robots, write integration scripts and document best practices.\n\nThis role involves up to 25% travel to customer sites across Texas.\n\nRequirements\n- Pursuing a degree in mechanical, electrical or software engineering\n- Comfortable with Python\n\nRidgeway Robotics is an equal opportunity employer.",
+  "expected": {"pay_min": null, "pay_max": null, "pay_unit": null, "pay_currency": null, "work_mode": null},
+  "trap": "travel percentage only"
+ },
+ {
+  "id": "adv18-competitive-pay",
+  "title": "Quantitative Developer Intern",
+  "location": "New York, NY",
+  "description": "Larkspur Capital - Quantitative Developer Intern\n\nWork with our quant researchers to build backtesting infrastructure and speed up our research pipeline.\n\nWe offer highly competitive compensation, catered meals and a 10-week program with a final presentation to the partners. Our fund manages $4.5 billion.\n\nRequirements\n- Pursuing a degree in computer science, mathematics or physics\n- Strong Python or C++\n\nLarkspur Capital is an equal opportunity employer.",
+  "expected": {"pay_min": null, "pay_max": null, "pay_unit": null, "pay_currency": null, "work_mode": null},
+  "trap": "pay only described as competitive; AUM number present"
+ }
+]

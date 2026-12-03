@@ -35,6 +35,13 @@ def normalise(posting, fields: Optional[dict]) -> dict:
     # Correction found by eval: the model often leaves `year` null even when the term or title
     # says "Summer 2027". Fill it deterministically from term, then title (never the description,
     # which can carry stale template years such as "2021 internship").
+    # Guard: a bare-year term that equals an accepted graduation year, and is not in the title,
+    # is the graduation year ("must be graduating in 2027"), not the internship term.
+    t = (rec.get("term") or "").strip()
+    if re.fullmatch(r"20\d\d", t) and int(t) in (rec.get("grad_years") or []) and t not in posting.title:
+        rec["term_raw"], rec["term"] = t, None
+        if rec.get("year") == int(t):
+            rec["year"] = None
     if rec.get("year") is None:
         m = re.search(r"\b(20[2-3]\d)\b", f"{rec.get('term') or ''} {posting.title}")
         if m:
