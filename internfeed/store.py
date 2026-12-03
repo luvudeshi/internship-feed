@@ -10,8 +10,10 @@ from typing import Optional
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "data" / "runs"
 
-FIELD_KEYS = ["category", "term", "season", "pay_min", "pay_max", "pay_currency", "pay_unit",
-              "work_mode", "visa_sponsorship", "grad_years", "technical"]
+FIELD_KEYS = ["category", "term", "season", "year", "pay_min", "pay_max", "pay_currency", "pay_unit",
+              "work_mode", "visa_sponsorship", "grad_years", "technical",
+              # grounding: where each value came from and the verbatim text that supports it
+              "pay_source", "pay_evidence", "work_mode_source", "work_mode_evidence"]
 DIFF_KEYS = ["role", "location", "pay_min", "pay_max", "pay_unit", "work_mode", "term", "apply_url",
              "date_posted"]
 

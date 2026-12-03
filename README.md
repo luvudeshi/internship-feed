@@ -103,6 +103,31 @@ Each run is diffed against the previous snapshot. Postings are keyed by `(compan
 - **closed**: present before, gone now
 - **changed**: same key, but the role, location, pay, work mode, term, link or date differs (shows old → new)
 
+## Grounding: pay and work mode are never guessed
+
+These rules are general, in `internfeed/grounding.py`. They don't depend on any particular company. They run on every run, after the extraction cache, so changing a rule never needs new model calls.
+
+- **Pay.** The model must return `pay_evidence`, a verbatim quote from the description.
+  - The pay is kept only if the quote occurs in the posting, and every number (`pay_min`, `pay_max`) occurs inside the quote. Numbers can be in any written form: 10500, 10,500 or 10.5k.
+  - Otherwise all pay fields are cleared, and `pay_source` records why: `dropped: evidence quote not in text` or `dropped: number not in evidence quote`.
+  - If the model finds no pay but a deterministic regex matches a "$a–$b per unit" range, the regex match is used (`pay_source: regex`).
+- **Work mode.** A structured field published by the job board wins: Lever `workplaceType`, Workday `remoteType` (`work_mode_source: board`). Otherwise the model's value needs a verbatim quote that occurs in the description (`work_mode_source: text`). A general company policy that doesn't say what the role does doesn't count.
+- **One quote, one label.** A quote that states in-office days per week always gets the same label: 5 days is onsite, fewer is hybrid. Without this rule, the same Cloudflare sentence was labelled onsite in Austin and hybrid in London.
+- **What the output records:** each opening has `pay_source`, `pay_evidence`, `work_mode_source` and `work_mode_evidence`, so every value can be traced to its source.
+
+`python eval/evidence.py` independently re-checks every value in the output. Latest result over 148 openings:
+
+| | Count |
+|---|---|
+| Pay from a verbatim quote | 116 |
+| Pay empty | 32 |
+| Work mode from the board's field | 46 |
+| Work mode from a verbatim quote | 9 |
+| Work mode empty | 93 |
+| Values failing re-verification | **0** |
+
+`tests/test_grounding.py` tests these rules on synthetic text rather than real listings. It covers an invented number, a paraphrased quote, a missing quote, number formats, dash and quote normalisation, the days-per-week labels, and board-field precedence.
+
 ## Extraction accuracy
 
 `eval/labels.json` holds 15 descriptions labelled by hand from the saved text: 4 Stripe, 2 Cloudflare, 4 Palantir and 5 NVIDIA. Run `python -m internfeed run --all --format json && python eval/score.py`.

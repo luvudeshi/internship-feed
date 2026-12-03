@@ -15,7 +15,7 @@ It normalises them into one list (table, `out/openings.json`, and a filterable `
 - **Cost:** a full run from scratch is 84 String requests (target was under 150). Claude used 148 calls for $0.067 (target was under $2). Both counts are printed at the end of every run.
 - **Second run:** 0 new, 0 closed, 0 changed, with 0 Claude calls (cached by description hash). After fixing the Workday filter, the next run correctly reported 2 new NVIDIA postings.
 - **Accuracy:** 15 hand-labelled descriptions scored 161/165 (97.6%) on 11 fields, with the prompt at v3. All misses are category or work-mode judgment calls (see README).
-- **Tests:** 25 pytest tests run offline from trimmed, saved String responses. They cover the 3 parsers, the intern rule (14 cases), HTML cleanup, Workday dates, the pay regex and the diff. All pass.
+- **Tests:** 39 pytest tests run offline from trimmed, saved String responses. They cover the 3 parsers, the intern rule (14 cases), HTML cleanup, Workday dates, the pay regex, the diff, and pay and work-mode grounding (14 synthetic cases). All pass.
 
 ## AI output I checked or corrected
 - **`year`:** the model left it null on 4 of 11 scored postings, even though the term or title said "2027". I added a deterministic fallback that takes the year from the term, then the title, but never from the description. Accuracy went from 64% to 100%.
@@ -27,6 +27,8 @@ It normalises them into one list (table, `out/openings.json`, and a filterable `
   - "a graduation year is not the term"
   - a deterministic guard that rebuilds a term containing role words from season and year
   Term and year now score 15/15.
+
+- **Pay and work mode grounding:** values are kept only if a verbatim quote supports them, and every pay number must be inside that quote. A board's structured work-mode field takes precedence (`internfeed/grounding.py`). `eval/evidence.py` re-checks all 148 openings: 116 pay values and 55 work-mode values are backed by a quote or the board, 0 fail, and the rest are empty because the text doesn't say. Building this exposed one inconsistency: the same Cloudflare sentence was labelled onsite in one city and hybrid in another. A days-per-week rule now gives one quote one label.
 
 ## Failure case
 NVIDIA JR2028607's title says "Summer 2027", but the description body says "for a 2021 internship", a stale template. Taking the year from the description would be wrong, which is why the year fallback uses only the term and title. The model also called this compiler role "backend", while my label says "other".
