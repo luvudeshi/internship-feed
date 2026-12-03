@@ -9,7 +9,7 @@ import re
 from datetime import date, timedelta
 from typing import Optional
 
-from ..filter import EXCLUDE_RE
+from ..filter import intern_reason
 from .base import Posting, SourceResult, html_to_text
 
 PAGE = 20  # Workday's maximum page size
@@ -46,7 +46,8 @@ def fetch(client, company: str, host: str, tenant: str, site: str, facets: dict,
     today = date.today()
     out, skipped = [], 0
     for item in listings:
-        if EXCLUDE_RE.search(item.get("title", "")):
+        reason = intern_reason(item.get("title", ""), "", signal="Workday job type: Intern")
+        if not reason:
             continue
         if len(out) >= max_details:
             skipped += 1
@@ -63,7 +64,7 @@ def fetch(client, company: str, host: str, tenant: str, site: str, facets: dict,
             apply_url=info.get("externalUrl") or f"https://{host}/{site}{item['externalPath']}",
             description=html_to_text(info.get("jobDescription", "")),
             intern_signal="Workday job type: Intern",
-            extra={"intern_reason": "signal", "remoteType": info.get("remoteType"),
+            extra={"intern_reason": reason, "remoteType": info.get("remoteType"),
                    "postedOn": info.get("postedOn")},
         ))
     note = f"{skipped} not fetched (max_details={max_details})" if skipped else ""
