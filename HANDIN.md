@@ -14,7 +14,7 @@ It normalises them into one list (table, `out/openings.json`, and a filterable `
 - **Output:** 148 internships, 112 of them technical. Non-technical ones are shown with `--all`.
 - **Cost:** a full run from scratch is 84 String requests (target was under 150). Claude used 148 calls for $0.067 (target was under $2). Both counts are printed at the end of every run.
 - **Second run:** 0 new, 0 closed, 0 changed, with 0 Claude calls (cached by description hash). After fixing the Workday filter, the next run correctly reported 2 new NVIDIA postings.
-- **Accuracy:** 15 hand-labelled descriptions scored 161/165 (97.6%) on 11 fields, with the prompt at v3. All misses are category or work-mode judgment calls (see README).
+- **Accuracy:** 15 hand-labelled descriptions scored 164/165 (99.4%) on 11 fields (prompt v4 with grounding). The one miss is a category judgment call. 4 Palantir work-mode labels were corrected to `onsite` after I checked Lever's structured field; the reason is recorded in `eval/labels.json`.
 - **Tests:** 39 pytest tests run offline from trimmed, saved String responses. They cover the 3 parsers, the intern rule (14 cases), HTML cleanup, Workday dates, the pay regex, the diff, and pay and work-mode grounding (14 synthetic cases). All pass.
 
 ## AI output I checked or corrected

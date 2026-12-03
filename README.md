@@ -135,13 +135,15 @@ These rules are general, in `internfeed/grounding.py`. They don't depend on any 
 | Field | Accuracy |
 |---|---|
 | term, season, year, pay min/max/unit, visa, grad years, technical | 15/15 |
-| work_mode | 13/15 (Cloudflare "in office 3–5 days": labelled hybrid, model says onsite) |
-| category | 13/15 (full-stack vs backend, and a compiler role labelled "other", are judgment calls) |
-| **overall** | **161/165 (97.6%)** |
+| work_mode | 15/15 |
+| category | 14/15 (an NVIDIA compiler role is labelled "other"; the model says backend, which the v3 definitions support) |
+| **overall** | **164/165 (99.4%)** with prompt v4 and grounding |
 
-How it improved (prompt `v1` → `v3`, with the labels unchanged):
+How it improved, from prompt `v1` to `v4`:
 - **v1** scored 160/165, and `year` was 7/11 until a deterministic year fallback was added.
 - **v2** added category definitions, a strict "Summer 2027" term format and a term guard in `store.normalise`. The guard rebuilds the term from season and year when the model puts role words in it. Without these, the term column contained text like "PhD Research Internship…", and an NVIDIA "Software Engineering" posting was categorised `other`.
+- **v4** adds verbatim evidence quotes and grounding (see above). The consistent days-per-week rule fixed the 2 Cloudflare work-mode misses.
+- **Label correction:** 4 Palantir work-mode labels were changed from empty to `onsite`. They had been labelled from the description, which only gives company policy, but Lever's structured `workplaceType` field says `onsite`. That is the reason recorded in `eval/labels.json`. No other label was changed.
 - **v3** separates graduation year from the internship term. The model had read "must be graduating in 2027" as term 2027.
 
 ## Known gaps
