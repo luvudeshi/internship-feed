@@ -113,3 +113,39 @@ def test_board_values_mapped():
     assert board_work_mode({"remoteType": "On-site"}) == "onsite"
     assert board_work_mode({"workplaceType": "unspecified"}) is None
     assert board_work_mode({}) is None
+
+
+# --- unit binding: a unit belongs to the amount it is written next to ----------------------------
+MIXED = ("Full-time engineers earn $150,000 per year; interns are paid $50 per hour. "
+         "The monthly salary for Lisbon hires is €2,450. The expected hourly rate is 20 USD – 71 USD.")
+
+
+def test_bound_amounts_after_and_before():
+    from internfeed.grounding import bound_amounts
+    assert bound_amounts("Full-time engineers earn $150,000 per year; interns are paid $50 per hour") == \
+        [(150000, "$", "year"), (50, "$", "hour")]
+    assert bound_amounts("the monthly salary is €2,450.") == [(2450, "EUR", "month")]
+    assert bound_amounts("The expected hourly rate is 20 USD – 71 USD") == [(20, "USD", "hour"), (71, "USD", "hour")]
+    assert bound_amounts("$50k-$70k a year") == [(50000, "$", "year"), (70000, "$", "year")]
+    assert bound_amounts("S$8,500/mo") == [(8500, "SGD", "month")]
+    assert bound_amounts("relocation stipend of $5,000") == [(5000, "$", None)]
+    # a unit in another clause is not bound
+    assert bound_amounts("We pay monthly; the bonus is $2,000") == [(2000, "$", None)]
+
+
+def test_unit_from_another_amount_is_rejected():
+    q = "Full-time engineers earn $150,000 per year; interns are paid $50 per hour"
+    for lo, unit, kept in [(150000, "hour", False), (150000, "year", True), (50, "hour", True), (50, "year", False)]:
+        f = ground(fields(pay_min=lo, pay_max=lo, pay_unit=unit, pay_evidence=q), MIXED)
+        assert (f["pay_min"] == lo) is kept, (lo, unit, f["pay_source"])
+        if not kept:
+            assert f["pay_source"] == "dropped: unit not bound to the amount in evidence quote"
+
+
+def test_unit_filled_only_from_binding():
+    q = "Full-time engineers earn $150,000 per year; interns are paid $50 per hour"
+    f = ground(fields(pay_min=50, pay_max=50, pay_evidence=q), MIXED)
+    assert f["pay_unit"] == "hour"
+    f = ground(fields(pay_min=5000, pay_max=5000, pay_unit="month", pay_evidence="relocation stipend of $5,000"),
+               "We offer a relocation stipend of $5,000.")
+    assert f["pay_min"] == 5000 and f["pay_unit"] is None   # no unit is attached to this amount

@@ -31,6 +31,7 @@ It normalises them into one list (table, `out/openings.json`, and a filterable `
 - **Pay and work mode grounding:** values are kept only if a verbatim quote supports them, and every pay number must be inside that quote. A board's structured work-mode field takes precedence (`internfeed/grounding.py`). `eval/evidence.py` re-checks all 148 openings: 116 pay values and 55 work-mode values are backed by a quote or the board, 0 fail, and the rest are empty because the text doesn't say. Building this exposed one inconsistency: the same Cloudflare sentence was labelled onsite in one city and hybrid in another. A days-per-week rule now gives one quote one label.
 
 - **Testing for "always", not just examples:** property-based tests, an 18-case adversarial set run through the real model (17/18), and a grounding audit built into every run (0 failures). Writing them found 3 real bugs in my earlier check. Hourly $45 was accepted from "$45,000". Non-money numbers such as years counted as pay. Units and currencies were never checked. All three are fixed.
+- **Unit binding:** a pay unit must be the one written next to that amount. Before this, the quote "$150,000 per year; interns are paid $50 per hour" let 150,000 per hour through. It's now dropped, with example and property tests. The real feed was unaffected: all 116 published units were already bound correctly.
 - **Deduplication:** same-text postings across cities now share one Claude answer (148 postings, 128 calls). That fixed Cloudflare Austin and London getting different categories.
 
 ## Failure case

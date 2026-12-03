@@ -116,19 +116,64 @@ def _val(num: str, k: Optional[str]) -> float:
     return v * 1000 if k else v
 
 
-def money_amounts(quote: str) -> list:
-    """[(value, currency code or "$")] for every currency-marked amount in `quote` (incl. "$45-60")."""
-    q = (quote or "").replace("–", "-").replace("—", "-")
-    out = []
+# A unit is bound to an amount only by the words right next to it:
+#   after  : "$150,000 per year", "$45/hr", "€2,450 monthly", "20 USD - 71 USD an hour"
+#   before : "the monthly salary is €2,450", "expected hourly rate ... is 20 USD - 71 USD"
+#            (same clause only: no ".", ";" or other amount in between, at most 60 characters)
+_UNIT_KEY = {"hour": "hour", "hr": "hour", "h": "hour", "hourly": "hour",
+             "week": "week", "wk": "week", "weekly": "week",
+             "month": "month", "mo": "month", "monthly": "month",
+             "year": "year", "yr": "year", "annum": "year", "annual": "year", "annually": "year",
+             "yearly": "year", "annualized": "year", "annualised": "year"}
+_UNIT_AFTER = re.compile(
+    r"\s*(?:USD|CAD|SGD|AUD|EUR|GBP)?\s*(?:(?:/|per|an?|each)\s*(hour|hr|h|week|wk|month|mo|year|yr|annum)\b"
+    r"|(hourly|weekly|monthly|annually|yearly|annualized|annualised)\b)", re.I)
+_UNIT_BEFORE = re.compile(r"\b(hourly|weekly|monthly|annual|annualized|annualised|yearly)\b|"
+                          r"\bper (hour|week|month|year|annum)\b", re.I)
+
+
+def _unit_after(q: str, pos: int):
+    m = _UNIT_AFTER.match(q, pos)
+    return _UNIT_KEY[(m.group(1) or m.group(2)).lower()] if m else None
+
+
+def _unit_before(q: str, start: int, floor: int):
+    lo = max(floor, start - 60)
+    clause = re.split(r"[.;]", q[lo:start])[-1]
+    hits = list(_UNIT_BEFORE.finditer(clause))
+    if not hits:
+        return None
+    h = hits[-1]
+    return _UNIT_KEY[(h.group(1) or h.group(2)).lower()]
+
+
+def bound_amounts(quote: str) -> list:
+    """[(value, currency code or "$", bound unit or None)] for every currency-marked amount."""
+    q = (quote or "").replace("\u2013", "-").replace("\u2014", "-")
+    out, prev_end = [], 0
     for m in _MONEY.finditer(q):
+        if m.start() < prev_end:      # the second half of a range already read
+            continue
         marker = (m.group("pre") or m.group("suf") or "").strip()
         code = _CODES.get(marker if marker in ("€", "£") else marker.upper(), "$")
         num, k = (m.group("num"), m.group("k")) if m.group("pre") else (m.group("num2"), m.group("k2"))
-        out.append((_val(num, k), code))
+        vals, end = [_val(num, k)], m.end()
         tail = _RANGE_TAIL.match(q, m.end())
         if tail:
-            out.append((_val(tail.group("num"), tail.group("k") or k), code))
+            vals.append(_val(tail.group("num"), tail.group("k") or k))
+            end = tail.end()
+            # "20 USD - 71 USD": the second marker is part of the range
+            suf = re.match(r"\s?(?:USD|CAD|SGD|AUD|EUR|GBP)\b", q[end:])
+            end += suf.end() if suf else 0
+        unit = _unit_after(q, end) or _unit_before(q, m.start(), prev_end)
+        out.extend((v, code, unit) for v in vals)
+        prev_end = end
     return out
+
+
+def money_amounts(quote: str) -> list:
+    """[(value, currency code or "$")] for every currency-marked amount in `quote` (incl. "$45-60")."""
+    return [(v, c) for v, c, _ in bound_amounts(quote)]
 
 
 def _same(a: float, b: float) -> bool:
@@ -141,7 +186,8 @@ def check_pay(f: dict) -> str:
     May clear pay_unit / pay_currency (set to None) when the quote doesn't state them.
     """
     ev = f.get("pay_evidence") or ""
-    amounts = money_amounts(ev)
+    bound = bound_amounts(ev)
+    amounts = [(v, c) for v, c, _ in bound]
     lo, hi = f.get("pay_min"), f.get("pay_max")
     if lo is not None and hi is not None and lo > hi:
         return "dropped: pay_min > pay_max"
@@ -159,15 +205,17 @@ def check_pay(f: dict) -> str:
             f["pay_currency"] = None
     elif used and used != {"$"} and len(used) == 1:
         f["pay_currency"] = next(iter(used))
-    # unit must be stated in the quote; a different stated unit is a contradiction
+    # unit must be the one bound to the published amount(s) by the words next to them
     unit = f.get("pay_unit")
-    stated = {u for u, rx in UNIT_WORDS.items() if re.search(rx, ev, re.I)}
-    if unit and unit not in stated:
-        if stated:
-            return "dropped: unit contradicts evidence quote"
-        f["pay_unit"] = None
-    elif not unit and len(stated) == 1:
-        f["pay_unit"] = next(iter(stated))
+    units = {u for v in (lo, hi) if v is not None for a, _, u in bound if _same(v, a)}
+    units.discard(None)
+    if unit:
+        if unit not in units:
+            if units:
+                return "dropped: unit not bound to the amount in evidence quote"
+            f["pay_unit"] = None      # the quote doesn't attach any unit to this amount
+    elif len(units) == 1:
+        f["pay_unit"] = next(iter(units))
     return "text"
 
 
@@ -280,9 +328,10 @@ def audit(postings: list, fields: list) -> dict:
             src = f.get("pay_source")
             out["pay"][src] = out["pay"].get(src, 0) + 1
             ev = f.get("pay_evidence") or ""
-            amts = money_amounts(ev)
+            bound = bound_amounts(ev)
             ok = src in ("text", "regex") and quote_in_text(ev, text) and \
-                all(any(_same(v, a) for a, _ in amts) for v in nums)
+                all(any(_same(v, a) for a, _, _ in bound) for v in nums) and \
+                (not f.get("pay_unit") or f["pay_unit"] in {u for v in nums for a, _, u in bound if _same(v, a)})
             if not ok:
                 out["failures"].append((label, "pay", nums, ev))
         mode = f.get("work_mode")

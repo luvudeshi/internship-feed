@@ -6,7 +6,7 @@ random "model outputs" (values copied from the text, off-by-one values, invented
 quotes, edited quotes, invented quotes, wrong units/currencies/modes). After `ground()`:
 
   P1  every published pay number is a currency-marked amount inside a quote that is really in the text
-  P2  a published pay unit / currency is one the quote states (or a "$" the currency is compatible with)
+  P2  a published pay unit is the one bound to that amount in the quote; currency matches its marker (or a "$" the currency is compatible with)
   P3  a published work mode comes from the board field, or from a real quote that supports the label
   P4  ground() never invents: every published value was proposed by the model, the board or the regex
   P5  ground() is idempotent (running it twice changes nothing)
@@ -17,7 +17,8 @@ from hypothesis import strategies as st
 
 from internfeed.extract import regex_pay
 from internfeed.grounding import (PAY_FIELDS, UNIT_WORDS, _DOLLARS, board_work_mode, ground,
-                                  mode_from_days, mode_supported, money_amounts, quote_in_text)
+                                  bound_amounts, mode_from_days, mode_supported, money_amounts,
+                                  quote_in_text)
 
 SETTINGS = settings(max_examples=1500, deadline=None,
                     suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much])
@@ -149,8 +150,8 @@ def test_p1_p2_published_pay_is_grounded(c):
     for v in nums:
         assert any(same(v, a) for a, _ in amts), f"P1: {v} is not a money amount in {ev!r}"
     if out["pay_unit"]:
-        import re
-        assert re.search(UNIT_WORDS[out["pay_unit"]], ev, re.I), "P2: unit must be stated in the quote"
+        units = {u for v in nums for a, _, u in bound_amounts(ev) if same(v, a)}
+        assert out["pay_unit"] in units, "P2: unit must be bound to the published amount in the quote"
     if out["pay_currency"]:
         codes = {c for _, c in amts}
         assert out["pay_currency"] in codes or ("$" in codes and out["pay_currency"] in _DOLLARS), "P2: currency"
