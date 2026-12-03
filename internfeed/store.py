@@ -37,7 +37,28 @@ def normalise(posting, fields: Optional[dict]) -> dict:
         m = re.search(r"\b(20[2-3]\d)\b", f"{rec.get('term') or ''} {posting.title}")
         if m:
             rec["year"] = int(m.group(1))
+    # Guard: the term must only describe the period. If the model put role words in it
+    # (e.g. "PhD Research Internship Summer 2027"), rebuild it from season + year.
+    term = rec.get("term")
+    if term and not _clean_term(term):
+        rec["term_raw"] = term
+        rec["term"] = " ".join(x for x in [(rec.get("season") or "").title(), str(rec.get("year") or "")] if x) or None
     return rec
+
+
+_TERM_WORDS = {
+    "summer", "fall", "autumn", "winter", "spring", "year-round", "or", "and", "to", "through",
+    "january", "february", "march", "april", "may", "june", "july", "august", "september",
+    "october", "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep",
+    "sept", "oct", "nov", "dec", "months", "month", "weeks", "week", "co-op", "coop",
+    "internship", "term", "semester", "quarter",
+}
+
+
+def _clean_term(term: str) -> bool:
+    """True if every word in `term` is a season, month, number or duration word."""
+    words = re.findall(r"[A-Za-z][A-Za-z-]*", term)
+    return all(w.lower() in _TERM_WORDS for w in words)
 
 
 def key(rec: dict) -> str:

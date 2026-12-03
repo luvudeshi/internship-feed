@@ -17,7 +17,7 @@ from .string_client import ROOT, load_env
 
 MODEL = "claude-haiku-5-5"
 PRICE_IN, PRICE_OUT = 0.10 / 1e6, 0.50 / 1e6   # $/token, prompts under 100K tokens
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v3"  # v2: category definitions, strict term format; v3: grad year != term, title discipline
 CACHE = ROOT / "cache" / "extract"
 
 CATEGORIES = ["backend", "frontend", "full-stack", "mobile", "ML/AI", "data", "infrastructure",
@@ -59,10 +59,24 @@ SYSTEM = f"""You extract structured facts from internship job postings.
 Rules:
 - Use only what the posting text states. Never guess. If the text does not say, return null
   (or an empty list for grad_years).
-- category: exactly one of {", ".join(CATEGORIES)}. Pick by the work the intern will do.
-  Use "other" for non-engineering roles (product, business, finance, people, sales, marketing, ops).
-- term: the stated term in short free text, e.g. "Summer 2027", "Fall 2027 co-op, 6 months".
-  A year in the title (e.g. "Intern (2027)") counts as the year, but not as a season.
+- category: exactly one of {", ".join(CATEGORIES)}. Pick by the work the intern will do:
+  backend = services, APIs, compilers, libraries, systems software; frontend = web UI;
+  full-stack = product engineering across client and server; mobile = iOS/Android;
+  ML/AI = model training, research, applied ML; data = analytics, data science, data engineering;
+  infrastructure = cloud, networking, reliability, devops, platform; security = security engineering;
+  quant = trading/quantitative finance; hardware = chip, circuit, ASIC, verification, physical design.
+  A software engineering intern role with no clear specialty is "full-stack" if it builds product
+  features, else "backend". Never use "other" for a software, hardware or data engineering role.
+  Use "other" only for non-engineering roles (product, design, business, finance, people, sales,
+  marketing, ops) or engineering roles that fit none of the above (e.g. EDA research, technical marketing).
+  If the description is generic (e.g. a pooled application for many teams), use the discipline named
+  in the title ("Software Engineering" -> backend, "Hardware Engineering" -> hardware).
+- term: ONLY the period, formatted "<Season> <Year>" plus an optional length, e.g. "Summer 2027",
+  "Fall 2027, 6 months", "Winter/Spring 2027". Never include the role name, team or other words.
+  If only a year is stated, return just the year ("2027"). A year in the title counts as the year,
+  but not as a season. A graduation year ("must be graduating in 2027") is NOT the term: put it in
+  grad_years only. null if no internship period is stated.
+- year: the year of the internship period itself, never a graduation year.
 - season: only when the text names a season or months that fall in one; "year-round" only if stated.
 - pay_min / pay_max: the stated pay range in numbers (a single figure sets both). pay_unit is the
   period the figure is for; pay_currency is an ISO code like USD. If several ranges are given

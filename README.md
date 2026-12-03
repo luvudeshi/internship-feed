@@ -94,7 +94,7 @@ This is how roles whose title doesn't say "intern" are caught. For example, Pala
 
 A full run from scratch takes **84 String requests**: 2 Greenhouse, 1 Lever, 4 Workday list pages and 77 Workday detail pages. It finds **148 internships**: Stripe 18, Cloudflare 7, Palantir 46 and NVIDIA US 77. Of these, 112 are technical. The fetched count equals the site total for every source. Responses are cached in `cache/`, so re-runs cost 0 requests.
 
-Claude extraction uses `claude-haiku-5-5` ($0.10 / $0.50 per M tokens), one call per description. Results are cached by description hash, so unchanged postings are never re-sent. A measured full extraction used **147 calls, 474k input and 22k output tokens, for $0.058**. A re-run makes 0 calls.
+Claude extraction uses `claude-haiku-5-5` ($0.10 / $0.50 per M tokens), one call per description. Results are cached by description hash, so unchanged postings are never re-sent. A measured full extraction used **148 calls, 541k input and 25k output tokens, for $0.067**. A re-run makes 0 calls.
 
 ## Change tracking
 
@@ -111,16 +111,21 @@ Each run is diffed against the previous snapshot. Postings are keyed by `(compan
 |---|---|
 | term, season, year, pay min/max/unit, visa, grad years, technical | 15/15 |
 | work_mode | 13/15 (Cloudflare "in office 3–5 days": labelled hybrid, model says onsite) |
-| category | 12/15 (full-stack vs backend and "other" vs backend are judgment calls) |
-| **overall** | **160/165 (97.0%)** |
+| category | 13/15 (full-stack vs backend, and a compiler role labelled "other", are judgment calls) |
+| **overall** | **161/165 (97.6%)** |
 
-Before the deterministic `year` fallback in `store.normalise` was added, `year` scored 7/11.
+How it improved (prompt `v1` → `v3`, with the labels unchanged):
+- **v1** scored 160/165, and `year` was 7/11 until a deterministic year fallback was added.
+- **v2** added category definitions, a strict "Summer 2027" term format and a term guard in `store.normalise`. The guard rebuilds the term from season and year when the model puts role words in it. Without these, the term column contained text like "PhD Research Internship…", and an NVIDIA "Software Engineering" posting was categorised `other`.
+- **v3** separates graduation year from the internship term. The model had read "must be graduating in 2027" as term 2027.
 
 ## Known gaps
 
 - **NVIDIA is scoped to the US.** NVIDIA has about 229 internships worldwide. Fetching every detail page would exceed the request budget, so the run uses Workday's US country facet. The site total compared is the US-filtered total.
 - **Workday dates:** the list only says "Posted 30+ Days Ago", so `date_posted` comes from the detail page's `startDate`, falling back to the relative text. Older postings may have no exact date.
 - **Greenhouse date** is `first_published` (or `updated_at` when that is missing), not necessarily the original posting date.
+- **Palantir dates go back to 2016.** Lever's `createdAt` is when the posting was created, and Palantir keeps some evergreen internship postings open for years. The date is accurate, but it isn't when the current hiring cycle opened.
+- **Five technical roles are still categorised `other`** (EDA research, technical marketing, Finance AI, networking and programming-systems research). The categories are fixed, and these don't fit them cleanly.
 - **Lever** reports no separate total. The API returns the full board, so the site total is the board size.
 - **Non-technical internships** (finance, people, sales, PM) are fetched and classified but hidden by default. Use `--all` to show them.
 - **Pay** is filled only when the posting states it. Most non-US postings don't.

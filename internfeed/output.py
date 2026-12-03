@@ -29,7 +29,7 @@ def _cell(r: dict, name: str) -> str:
     if name == "pay":
         return pay_str(r)
     if name == "term":
-        return " ".join(str(x) for x in [r.get("season"), r.get("term")] if x) if r.get("season") != r.get("term") else str(r.get("term") or "")
+        return str(r.get("term") or "")
     v = r.get(name)
     return "" if v is None else str(v)
 
