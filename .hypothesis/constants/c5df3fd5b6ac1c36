@@ -1,4 +1,0 @@
-# file: /Users/luvudeshi/Downloads/string/internfeed/store.py
-# hypothesis_version: 6.141.1
-
-['%Y%m%dT%H%M%S%fZ', '*.json', '[A-Za-z][A-Za-z-]*', '\\b(20[2-3]\\d)\\b', 'and', 'apply_url', 'apr', 'april', 'aug', 'august', 'autumn', 'category', 'changed', 'closed', 'co-op', 'company', 'coop', 'data', 'date_posted', 'dec', 'december', 'fall', 'feb', 'february', 'fields', 'grad_years', 'intern_reason', 'internship', 'jan', 'january', 'jul', 'july', 'jun', 'june', 'key', 'location', 'mar', 'march', 'may', 'month', 'months', 'new', 'nov', 'november', 'oct', 'october', 'or', 'pay_currency', 'pay_evidence', 'pay_max', 'pay_min', 'pay_source', 'pay_unit', 'quarter', 'role', 'runs', 'season', 'semester', 'sep', 'sept', 'september', 'source', 'source_id', 'spring', 'summer', 'technical', 'term', 'term_raw', 'through', 'to', 'visa_sponsorship', 'week', 'weeks', 'winter', 'work_mode', 'work_mode_evidence', 'work_mode_source', 'year', 'year-round']

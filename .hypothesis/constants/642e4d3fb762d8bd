@@ -1,4 +1,0 @@
-# file: /Users/luvudeshi/Downloads/string/internfeed/grounding.py
-# hypothesis_version: 6.141.1
-
-[1e-09, 0.005, 100, 1000, ' .…"\'', '"', '$', '$^', "'", '(?![\\d]|[.,]\\d)', '(?<![\\d,.])', ',', '-', '.', '0', '?P<k2>', '?P<k>', '?P<num2>', '?P<num>', 'A$', 'AUD', 'C$', 'CA$', 'CAD', 'EUR', 'GBP', 'HKD', 'NZD', 'S$', 'SGD', 'US$', 'USD', '\\.\\.\\.|…', '\\s+', 'board', 'flexible', 'hour', 'hybrid', 'in office', 'k', 'k2', 'match', 'max', 'min', 'month', 'num', 'num2', 'office', 'on site', 'on-site', 'onsite', 'pay_currency', 'pay_dropped', 'pay_evidence', 'pay_max', 'pay_min', 'pay_source', 'pay_unit', 'pre', 'regex', 'remote', 'remoteType', 'site', 'suf', 'text', 'unit', 'unspecified', 'week', 'work_mode', 'work_mode_dropped', 'work_mode_evidence', 'work_mode_model', 'work_mode_source', 'workplaceType', 'year', '£', '–', '—', '‘', '’', '“', '”', '€', '−']

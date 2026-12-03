@@ -1,4 +1,0 @@
-# file: /Users/luvudeshi/Downloads/string/internfeed/sources/workday.py
-# hypothesis_version: 6.141.1
-
-[200, '(\\d+)\\s+days? ago', '+', '; ', 'POST', 'additionalLocations', 'appliedFacets', 'bulletFields', 'externalUrl', 'intern_reason', 'jobDescription', 'jobPostingInfo', 'jobPostings', 'jobReqId', 'limit', 'location', 'locationsText', 'offset', 'postedOn', 'remoteType', 'searchText', 'startDate', 'title', 'today', 'total', 'workday', 'yesterday']

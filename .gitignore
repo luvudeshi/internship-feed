@@ -7,3 +7,4 @@ cache/
 out/
 data/runs/
 .claude/
+.hypothesis/
