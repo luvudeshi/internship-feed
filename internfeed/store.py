@@ -1,0 +1,69 @@
+"""Normalise postings into records, save run snapshots, and diff two runs."""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+ROOT = Path(__file__).resolve().parent.parent
+RUNS = ROOT / "data" / "runs"
+
+FIELD_KEYS = ["category", "term", "season", "pay_min", "pay_max", "pay_currency", "pay_unit",
+              "work_mode", "visa_sponsorship", "grad_years", "technical"]
+DIFF_KEYS = ["role", "location", "pay_min", "pay_max", "pay_unit", "work_mode", "term", "apply_url",
+             "date_posted"]
+
+
+def normalise(posting, fields: Optional[dict]) -> dict:
+    f = fields or {}
+    rec = {
+        "company": posting.company,
+        "role": posting.title,
+        "location": posting.location,
+        "date_posted": posting.date_posted,
+        "apply_url": posting.apply_url,
+        "source": posting.source,
+        "source_id": posting.source_id,
+    }
+    for k in FIELD_KEYS:
+        rec[k] = f.get(k)
+    rec["intern_reason"] = (posting.extra or {}).get("intern_reason")
+    return rec
+
+
+def key(rec: dict) -> str:
+    return f"{rec['company']}:{rec['source_id']}"
+
+
+def save_snapshot(records: list, runs_dir: Path = RUNS) -> Path:
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    path = runs_dir / f"{ts}.json"
+    path.write_text(json.dumps(records, indent=1))
+    return path
+
+
+def latest_snapshot(exclude: Optional[Path] = None, runs_dir: Path = RUNS) -> Optional[Path]:
+    if not runs_dir.exists():
+        return None
+    files = sorted(p for p in runs_dir.glob("*.json") if exclude is None or p.resolve() != Path(exclude).resolve())
+    return files[-1] if files else None
+
+
+def load(path: Path) -> list:
+    return json.loads(Path(path).read_text())
+
+
+def diff(prev: list, cur: list) -> dict:
+    p = {key(r): r for r in prev}
+    c = {key(r): r for r in cur}
+    new = [c[k] for k in c if k not in p]
+    closed = [p[k] for k in p if k not in c]
+    changed = []
+    for k in c:
+        if k in p:
+            fields = {f: [p[k].get(f), c[k].get(f)] for f in DIFF_KEYS if p[k].get(f) != c[k].get(f)}
+            if fields:
+                changed.append({"key": k, "role": c[k]["role"], "fields": fields})
+    return {"new": new, "closed": closed, "changed": changed}
