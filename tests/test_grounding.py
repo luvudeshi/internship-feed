@@ -149,3 +149,68 @@ def test_unit_filled_only_from_binding():
     f = ground(fields(pay_min=5000, pay_max=5000, pay_unit="month", pay_evidence="relocation stipend of $5,000"),
                "We offer a relocation stipend of $5,000.")
     assert f["pay_min"] == 5000 and f["pay_unit"] is None   # no unit is attached to this amount
+
+
+# --- work-mode scope: negation, company-wide policy, customer visits, topic words ----------------
+WRONG = [  # (model label, quote) pairs that look like work-mode evidence but are not
+    ("remote", "This role is not remote."),
+    ("remote", "This is a non-remote position."),
+    ("remote", "No remote work is available for this internship."),
+    ("remote", "We are a remote-first company."),
+    ("remote", "Interns build remote sensing pipelines."),
+    ("hybrid", "We work on hybrid climate models."),
+    ("hybrid", "You will design hybrid cloud systems."),
+    ("onsite", "You will go onsite to meet customers."),
+    ("onsite", "You will travel to client offices twice a quarter."),
+    ("onsite", "We encourage employees to work from our offices."),
+    ("onsite", "All employees are in office 3 days a week."),
+    ("onsite", "This role is based in our New York City office."),   # a location, not an arrangement
+]
+RIGHT = [
+    ("remote", "This role is fully remote within the US.", "remote"),
+    ("hybrid", "This is a hybrid role based in Seattle.", "hybrid"),
+    ("hybrid", "San Francisco, CA (Hybrid)", "hybrid"),
+    ("onsite", "This position is on-site in London.", "onsite"),
+    ("onsite", "Capability to be present at headquarters in Santa Clara, with weekly visits to retail stores.", "onsite"),
+    ("onsite", "In office 3 days a week in Austin.", "hybrid"),            # days rule decides
+    ("remote", "This role is not remote; interns work on-site in Paris.", "onsite"),  # negated cue ignored
+]
+
+
+def test_wrong_work_mode_quotes_are_dropped():
+    for label, q in WRONG:
+        f = ground(fields(work_mode=label, work_mode_evidence=q), "Intro. " + q)
+        assert f["work_mode"] is None, (label, q, f["work_mode_source"])
+        assert f["work_mode_source"].startswith("dropped:")
+
+
+def test_negation_reason_is_reported():
+    f = ground(fields(work_mode="remote", work_mode_evidence="This role is not remote."), "This role is not remote.")
+    assert f["work_mode_source"] == "dropped: label negated in evidence quote"
+    f = ground(fields(work_mode="remote", work_mode_evidence="We are a remote-first company."),
+               "We are a remote-first company.")
+    assert f["work_mode_source"] == "dropped: evidence quote is about the company, not this role"
+
+
+def test_right_work_mode_quotes_are_kept():
+    for label, q, want in RIGHT:
+        f = ground(fields(work_mode=label, work_mode_evidence=q), "Intro. " + q)
+        if label == "remote" and want == "onsite":     # the model's own label is unsupported
+            assert f["work_mode"] is None
+            f = ground(fields(work_mode="onsite", work_mode_evidence=q), "Intro. " + q)
+        assert (f["work_mode"], f["work_mode_source"]) == (want, "text"), (label, q, f["work_mode_source"])
+
+
+def test_board_vs_text_conflict_is_flagged_not_hidden():
+    q = "This internship is fully remote."
+    f = ground(fields(work_mode="remote", work_mode_evidence=q), q, extra={"workplaceType": "onsite"})
+    assert (f["work_mode"], f["work_mode_source"]) == ("onsite", "board")
+    assert f["work_mode_conflict"] == {"board": "onsite", "text": "remote", "evidence": q}
+    # an ungrounded text value never creates a conflict
+    f = ground(fields(work_mode="remote", work_mode_evidence="We are a remote-first company."),
+               "We are a remote-first company.", extra={"workplaceType": "onsite"})
+    assert "work_mode_conflict" not in f and f["work_mode_evidence"] is None
+    # agreement is not a conflict
+    f = ground(fields(work_mode="onsite", work_mode_evidence="This position is on-site in London."),
+               "This position is on-site in London.", extra={"workplaceType": "onsite"})
+    assert "work_mode_conflict" not in f and f["work_mode_evidence"]

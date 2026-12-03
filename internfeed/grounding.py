@@ -57,6 +57,28 @@ def quote_in_text(quote: Optional[str], text: str) -> bool:
     return True
 
 
+def quote_context(quote: Optional[str], text: str) -> str:
+    """The quote widened to the full sentence(s) it sits in, in normalised text.
+
+    Scope checks (negation, customer visits, company policy) read this, so a quote clipped to
+    "You will go onsite" is still judged with the "... to meet customers" that follows it.
+    Returns "" when the quote is not in the text.
+    """
+    if not quote_in_text(quote, text):
+        return ""
+    q, t = norm(quote).strip(" .…\"'"), norm(text)
+    parts = [x.strip() for x in re.split(r"\.\.\.|…", q) if x.strip()] if q not in t else [q]
+    start = t.find(parts[0])
+    end, pos = start, start
+    for part in parts:
+        pos = t.find(part, pos)
+        end = pos + len(part)
+        pos = end
+    lo = max(t.rfind(c, 0, start) for c in ".;!?") + 1
+    his = [i for i in (t.find(c, end) for c in ".;!?") if i != -1]
+    return t[lo:(min(his) + 1) if his else len(t)].strip()
+
+
 def number_forms(x: float) -> list:
     """Ways a number can be written in a posting."""
     n = int(round(x))
@@ -219,20 +241,137 @@ def check_pay(f: dict) -> str:
     return "text"
 
 
+# Work-mode cues. Each must be a phrase about WHERE someone works, not just a word:
+#   "hybrid climate models" is not hybrid; "remote sensing" is not remote; "go onsite to customers" is
+#   travel, not an onsite role; "This role is not remote" negates its cue.
 MODE_CUES = {
-    "remote": r"\bremote|work from (?:home|anywhere)|\bwfh\b",
-    "hybrid": r"\bhybrid\b|\bdays? (?:a|per|each) week\b",
-    "onsite": r"\boffice\b|\bon-?site\b|\bin[- ]person\b|\bpresent at\b|\bon location\b",
+    "remote": r"\bremote\b(?![- ](?:sensing|control|access|desktop|procedures?|monitoring|management|"
+              r"servers?|operations?|vehicles?|teams?\b))|\bwork(?:ing)? from (?:home|anywhere)\b|\bwfh\b"
+              r"|\bfully distributed\b",
+    "hybrid": r"\bhybrid (?:role|position|schedule|work(?:ing)?|arrangement|basis|environment|setup|"
+              r"policy|model of work|internship|opportunity|location)\b|\bon a hybrid\b|\(\s*hybrid\s*\)"
+              r"|[-–|:]\s*hybrid\b|\bhybrid\s*[-–|,(]|^\s*hybrid\s*$"
+              r"|\bhybrid\b(?=[^.;]{0,40}\b(?:offices?|remote|on-?site|in[- ]person|days?)\b)",
+    "onsite": r"\b(?:in|at|from|to|into) (?:the |our |an? |one of our )?(?:[a-z]+ ){0,3}offices?\b"
+              r"|\boffice[- ]based\b|\bin[- ]office\b|\bon-?site\b|\bin[- ]person\b|\bpresent at\b"
+              r"|\bon location\b",
 }
+_NEG_WORDS = {"not", "no", "non", "never", "isn't", "isnt", "aren't", "cannot", "can't", "won't",
+              "without", "nor"}
+_VISIT_WHO = r"(?:customers?|clients?|partners?|vendors?|users?)'?"
+_VISIT_BEFORE = re.compile(r"\b(?:go|goes|going|went|travel(?:s|ling|ing)?|visit(?:s|ing)?|trips?)\s+(?:to\s+)?$")
+_VISIT_AFTER = re.compile(r"^\s*(?:to|with|at|for)\b[^.;,]{0,30}\b" + _VISIT_WHO)
+
+
+def _is_visit(q: str, m) -> bool:
+    """The onsite cue is a customer visit or travel ("go onsite to meet customers", "travel to client
+    offices"), not where the role is based. Only the cue's own phrase counts, so "present at HQ, with
+    weekly visits to stores" stays onsite."""
+    before = q[max(0, m.start() - 25):m.start()]
+    return bool(re.search(r"\b" + _VISIT_WHO + r"\b", m.group(0)) or _VISIT_BEFORE.search(before)
+                or _VISIT_AFTER.search(q[m.end():m.end() + 50]))
+
+
+def _location_only(q: str, m) -> bool:
+    """"based in our New York office" names a location, not an onsite/hybrid/remote arrangement."""
+    return bool(re.search(r"\b(?:based|located|headquartered|sits?)\s+(?:in|at|out of)?\s*$",
+                          q[max(0, m.start() - 20):m.start()]))
+# a quote about company policy or the workforce at large, not about this role
+_COMPANY = re.compile(r"\b(?:our|the) (?:company|employees|staff|teams|people|workforce)\b|\beveryone\b"
+                      r"|\b(?:all|many|most) (?:of our )?(?:employees|teams|staff|engineers)\b|\bemployees\b"
+                      r"|\b(?:remote|office|hybrid)[- ]first\b|\bwe encourage\b|\bacross the company\b"
+                      r"|\bcompany[- ]wide\b")
+_ROLE = re.compile(r"\b(?:this|the) (?:role|position|internship|job|opportunity|intern|program(?:me)?)\b"
+                   r"|\binterns?\b|\byou(?:'ll|'re| will| must| would| can| are| should)?\b"
+                   r"|\b(?:successful )?candidates?\b")
+
+
+def _clause(q: str, start: int, end: int) -> str:
+    """The clause (between . ; ! ? or newline) containing q[start:end]."""
+    lo = max(q.rfind(c, 0, start) for c in ".;!?\n") + 1
+    his = [i for i in (q.find(c, end) for c in ".;!?\n") if i != -1]
+    return q[lo:min(his) if his else len(q)]
+
+
+def _negated(q: str, start: int) -> bool:
+    """A negation word among the three words before the cue, inside the same clause ("is not remote",
+    "non-remote", "no remote work")."""
+    before = q[max(q.rfind(c, 0, start) for c in ".;!?,\n") + 1:start]
+    words = re.findall(r"[a-z']+", before.replace("-", " "))[-3:]
+    return any(w in _NEG_WORDS for w in words)
+
+
+def _cue_hits(mode: str, q: str) -> tuple:
+    """(usable, negated, company-scoped) cue matches for one mode in a normalised quote.
+
+    Each cue is judged by its own clause, so a role word in a neighbouring sentence cannot rescue a
+    company-policy sentence.
+    """
+    good, neg, company = [], [], []
+    for m in re.finditer(MODE_CUES[mode], q):
+        clause = _clause(q, m.start(), m.end())
+        if _negated(q, m.start()):
+            neg.append(m.group(0))
+        elif company_only(clause):
+            company.append(m.group(0))
+        elif mode == "onsite" and (_is_visit(q, m) or _location_only(q, m)):
+            continue                    # travel to customers / a location name, not where the role works
+        else:
+            good.append(m.group(0))
+    return good, neg, company
+
+
+def company_only(quote: Optional[str]) -> bool:
+    """True when the quote talks about the company or its employees and never about this role."""
+    q = norm(quote or "")
+    return bool(_COMPANY.search(q)) and not _ROLE.search(q)
 
 
 def mode_supported(mode: str, quote: str) -> bool:
-    """The label must be one the quote can support (e.g. 'remote' needs a remote cue)."""
-    q = norm(quote)
+    """The label must be one the quote supports with a non-negated, role-level cue."""
+    q = norm(quote or "")
+    if mode not in MODE_CUES:
+        return False
     if mode == "hybrid":
-        return bool(re.search(MODE_CUES["hybrid"], q)) or (
-            bool(re.search(MODE_CUES["remote"], q)) and bool(re.search(MODE_CUES["onsite"], q)))
-    return bool(re.search(MODE_CUES.get(mode, r"$^"), q))
+        return bool(_cue_hits("hybrid", q)[0]) or (bool(_cue_hits("remote", q)[0]) and bool(_cue_hits("onsite", q)[0]))
+    return bool(_cue_hits(mode, q)[0])
+
+
+def check_mode_in(mode: Optional[str], quote: Optional[str], text: str) -> tuple:
+    """check_mode on the quote, then re-checked on the full sentence(s) around it in `text`.
+
+    The label comes from the quote alone; the wider sentence can only veto it (a negation, customer
+    visit or company-policy wording that the clipped quote left out), never supply a different one.
+    """
+    if not quote_in_text(quote, text):
+        return None, "dropped: no verbatim evidence quote" if not quote else "dropped: evidence quote not in text"
+    m, why = check_mode(mode, quote)
+    if not m:
+        return None, why
+    m2, why2 = check_mode(m, quote_context(quote, text))
+    if m2 != m:
+        return None, why2 if not m2 else "dropped: full sentence gives a different label"
+    return m, "text"
+
+
+def check_mode(mode: Optional[str], quote: Optional[str]) -> tuple:
+    """Validate a text-derived work mode against its quote. Returns (mode or None, reason).
+
+    reason is "text" when kept, otherwise a "dropped: ..." string. A days-per-week sentence decides
+    the label itself (5 days -> onsite, fewer -> hybrid) so the same sentence always gets the same label.
+    """
+    q = norm(quote or "")
+    by_days = mode_from_days(q)
+    if by_days:
+        return by_days, "text"
+    if mode_supported(mode, q):
+        return mode, "text"
+    hits = [_cue_hits(m, q) for m in MODE_CUES]
+    if mode in MODE_CUES and _cue_hits(mode, q)[1]:
+        return None, "dropped: label negated in evidence quote"
+    if any(h[2] for h in hits) or company_only(q):
+        return None, "dropped: evidence quote is about the company, not this role"
+    return None, "dropped: label not supported by evidence quote"
 
 
 _DAYS = re.compile(r"\b([1-5])\s*(?:-|to)?\s*([1-5])?\s*days?\s*(?:a|per|each)\s*week\b")
@@ -247,6 +386,8 @@ def mode_from_days(quote: Optional[str]) -> Optional[str]:
     if "remote" in q:
         return None
     m = _DAYS.search(q)
+    if m and (_negated(q, m.start()) or company_only(_clause(q, m.start(), m.end()))):
+        return None
     if not m or not re.search(r"office|on-?site|in person|in-person", q):
         return None
     lo = int(m.group(1))
@@ -286,26 +427,28 @@ def ground(fields: dict, description: str, extra: Optional[dict] = None,
 
     # --- work mode
     board = board_work_mode(extra or {})
-    mev = f.get("work_mode_evidence")
+    mev, said = f.get("work_mode_evidence"), f.get("work_mode")
+    text_mode, reason = None, None
+    if said:
+        text_mode, reason = check_mode_in(said, mev, description)
+    f.pop("work_mode_conflict", None)
     if board:
-        if f.get("work_mode") and f["work_mode"] != board:
-            f["work_mode_model"] = f["work_mode"]
+        # the board's structured field wins, but a grounded text value that disagrees is flagged, not hidden
+        if said and said != board:
+            f["work_mode_model"] = said
+        if text_mode and text_mode != board:
+            f["work_mode_conflict"] = {"board": board, "text": text_mode, "evidence": mev}
         f["work_mode"], f["work_mode_source"] = board, "board"
-    elif f.get("work_mode"):
-        if quote_in_text(mev, description) and not mode_supported(f["work_mode"], mev) \
-                and not mode_from_days(mev):
-            f["work_mode_dropped"] = f["work_mode"]
-            f["work_mode"], f["work_mode_evidence"] = None, None
-            f["work_mode_source"] = "dropped: label not supported by evidence quote"
-        elif quote_in_text(mev, description):
-            f["work_mode_source"] = "text"
-            by_days = mode_from_days(mev)
-            if by_days and by_days != f["work_mode"]:
-                f["work_mode_model"], f["work_mode"] = f["work_mode"], by_days
+        if not text_mode:
+            f["work_mode_evidence"] = None
+    elif said:
+        if text_mode:
+            if text_mode != said:
+                f["work_mode_model"] = said
+            f["work_mode"], f["work_mode_source"] = text_mode, "text"
         else:
-            f["work_mode_dropped"] = f["work_mode"]
-            f["work_mode"], f["work_mode_evidence"] = None, None
-            f["work_mode_source"] = "dropped: no verbatim evidence quote" if not mev else "dropped: evidence quote not in text"
+            f["work_mode_dropped"] = said
+            f["work_mode"], f["work_mode_evidence"], f["work_mode_source"] = None, None, reason
     else:
         f["work_mode_source"], f["work_mode_evidence"] = None, None
     return f
@@ -317,7 +460,7 @@ def audit(postings: list, fields: list) -> dict:
     Returns counts per source, values dropped as ungrounded, and `failures`: published values that
     do not pass re-verification (must be 0; the CLI exits non-zero otherwise).
     """
-    out = {"pay": {}, "work_mode": {}, "dropped": 0, "failures": []}
+    out = {"pay": {}, "work_mode": {}, "dropped": 0, "conflicts": [], "failures": []}
     for p, f in zip(postings, fields):
         if not f:
             continue
@@ -340,9 +483,10 @@ def audit(postings: list, fields: list) -> dict:
             out["work_mode"][src] = out["work_mode"].get(src, 0) + 1
             ev = f.get("work_mode_evidence")
             ok = (src == "board" and board_work_mode(p.extra) == mode) or (
-                src == "text" and quote_in_text(ev, text)
-                and (mode_supported(mode, ev) or mode_from_days(ev) == mode))
+                src == "text" and check_mode_in(mode, ev, text) == (mode, "text"))
             if not ok:
                 out["failures"].append((label, "work_mode", mode, ev))
+        if f.get("work_mode_conflict"):
+            out["conflicts"].append((label, f["work_mode_conflict"]))
         out["dropped"] += bool(f.get("pay_dropped")) + bool(f.get("work_mode_dropped"))
     return out

@@ -47,6 +47,7 @@ def score(openings_path: Path, labels_path: Path = ROOT / "eval" / "labels.json"
     fields = list(labels[0]["labels"].keys())
     hits = {f: 0 for f in fields}
     n, missing, misses = 0, [], []
+    indep = {"n": 0, "hits": 0}   # work-mode labels made from the text, not copied from the board field
     for item in labels:
         rec = by_key.get((item["company"], item["source_id"]))
         if rec is None:
@@ -59,7 +60,10 @@ def score(openings_path: Path, labels_path: Path = ROOT / "eval" / "labels.json"
                 hits[f] += 1
             else:
                 misses.append((item["company"], item["source_id"], f, item["labels"][f], ext.get(f)))
-    return {"n": n, "hits": hits, "missing": missing, "misses": misses}
+        if "work_mode" in fields and "relabelled" not in str(item.get("evidence", "")):
+            indep["n"] += 1
+            indep["hits"] += same("work_mode", item["labels"]["work_mode"], ext.get("work_mode"))
+    return {"n": n, "hits": hits, "missing": missing, "misses": misses, "work_mode_independent": indep}
 
 
 def main():
@@ -72,6 +76,9 @@ def main():
         print(f"  {f:18} {h:2}/{r['n']}  {100 * h / max(r['n'], 1):5.1f}%")
     cells = r["n"] * len(r["hits"])
     print(f"  {'overall':18} {total}/{cells}  {100 * total / max(cells, 1):5.1f}%")
+    wi = r["work_mode_independent"]
+    print(f"  work_mode, excluding {r['n'] - wi['n']} labels copied from the board field: "
+          f"{wi['hits']}/{wi['n']}  (those labels agree with the board by construction)")
     if r["misses"]:
         print("\nMismatches (company, id, field, label, extracted):")
         for m in r["misses"]:

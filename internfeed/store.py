@@ -13,7 +13,8 @@ RUNS = ROOT / "data" / "runs"
 FIELD_KEYS = ["category", "term", "season", "year", "pay_min", "pay_max", "pay_currency", "pay_unit",
               "work_mode", "visa_sponsorship", "grad_years", "technical",
               # grounding: where each value came from and the verbatim text that supports it
-              "pay_source", "pay_evidence", "work_mode_source", "work_mode_evidence"]
+              "pay_source", "pay_evidence", "work_mode_source", "work_mode_evidence",
+              "work_mode_conflict"]
 DIFF_KEYS = ["role", "location", "pay_min", "pay_max", "pay_unit", "work_mode", "term", "apply_url",
              "date_posted"]
 

@@ -113,9 +113,15 @@ These rules are general, in `internfeed/grounding.py`. They don't depend on any 
   - If the model finds no pay but a deterministic regex matches a "$a–$b per unit" range, the regex match is used (`pay_source: regex`).
 - **Units are bound to amounts.** A unit belongs to an amount only through the words right next to it. That can come after the amount ("$150,000 per year", "$45/hr", "€2,450 monthly") or before it in the same clause ("the monthly salary is €2,450", "hourly rate … 20 USD – 71 USD"). The published unit must be the one bound to the published number. In "Full-time engineers earn $150,000 per year; interns are paid $50 per hour", 150,000/hour and 50/year are dropped, while 150,000/year and 50/hour pass. An amount with no bound unit is published with an empty unit.
 - **What the check doesn't verify:** whether the quoted money is this role's pay rather than a relocation stipend or another role's salary. It verifies that the amount is real and that its unit is attached correctly, not what the money is for.
-- **Work mode.** A structured field published by the job board wins: Lever `workplaceType`, Workday `remoteType` (`work_mode_source: board`). Otherwise the model's value needs a verbatim quote that occurs in the description (`work_mode_source: text`). A general company policy that doesn't say what the role does doesn't count.
+- **Work mode.** A structured field published by the job board wins: Lever `workplaceType`, Workday `remoteType` (`work_mode_source: board`). Otherwise the model's value needs a verbatim quote that occurs in the description (`work_mode_source: text`), and the quote must support the label with a work-arrangement cue that passes four scope checks:
+  - **Negation:** a cue with *not / no / non- / never / without* among the three words before it doesn't count. "This role is not remote" can't publish `remote`.
+  - **Phrase, not word:** `hybrid` must be a work phrase ("hybrid role/schedule/work", "(Hybrid)", or hybrid next to office/remote/days). "Hybrid climate models" doesn't count, and neither does `remote` in "remote sensing/control/access".
+  - **Customer visits and locations:** "go onsite to meet customers" and "travel to client offices" are travel, not an onsite role. "Based in our New York office" names a location, not an arrangement.
+  - **Role scope:** a clause about the company or its employees that never mentions the role ("We are a remote-first company", "All employees are in office 3 days a week") doesn't count. This is judged per clause, so a "you" in the next sentence can't rescue it.
+  - The label comes from the quote alone. Then the **full sentence** around the quote is checked again: it can veto the label but never supply a different one. A quote clipped to "You will go onsite" is still judged with the "to meet customers" that follows it.
+- **Board vs text conflict.** When the board has a value, the model's text value is still put through the same checks. If it is grounded and disagrees with the board, the board value is published and `work_mode_conflict: {board, text, evidence}` is recorded and printed. The disagreement is shown, not silently overridden.
 - **One quote, one label.** A quote that states in-office days per week always gets the same label: 5 days is onsite, fewer is hybrid. Without this rule, the same Cloudflare sentence was labelled onsite in Austin and hybrid in London.
-- **What the output records:** each opening has `pay_source`, `pay_evidence`, `work_mode_source` and `work_mode_evidence`, so every value can be traced to its source.
+- **What the output records:** each opening has `pay_source`, `pay_evidence`, `work_mode_source`, `work_mode_evidence` and, when present, `work_mode_conflict`, so every value can be traced to its source.
 
 Every `python -m internfeed run` re-checks every published value with independent code (`grounding.audit`). It prints the result and exits with code 2 if any value fails. `python eval/evidence.py` gives the same check with quotes. Latest run over 148 openings:
 
@@ -125,6 +131,7 @@ Every `python -m internfeed run` re-checks every published value with independen
 | Pay empty | 32 |
 | Work mode from the board's field | 46 |
 | Work mode from a verbatim quote | 8 |
+| Board/text work-mode conflicts | 0 |
 | Values dropped as ungrounded | 1 (NVIDIA JR2029523: the model said onsite, but nothing in the text says so) |
 | Values failing re-verification | **0** |
 
@@ -138,15 +145,15 @@ Latest run: 148 postings collapse to 128 unique texts, so 128 Claude calls for $
 
 | Layer | What it shows | Where |
 |---|---|---|
-| Example tests | parsers, intern rule, diff, pay regex, deduplication keys and quote restoration, grounding cases | `tests/` (52 tests) |
-| **Property-based tests** | For about 1,500 random postings and random model answers per property (right, off by one, invented numbers, edited or invented quotes, wrong units, currencies and modes; traps such as relocation bonuses, full-time salaries, years, headcounts and company policy), six properties hold. A published pay number is always a currency-marked amount in a real quote (P1). Unit and currency are stated in the quote (P2). Work mode comes from the board, or a real quote that supports the label (P3). Nothing is invented (P4). The check is idempotent (P5). Any changed number is rejected (P6). | `tests/test_grounding_properties.py` |
-| **Adversarial set, real model** | 18 synthetic postings from invented companies, each built around one trap, run through the real Claude prompt and the grounding check. Result: **17/18**. | `eval/adversarial.py` |
+| Example tests | parsers, intern rule, diff, pay regex, deduplication keys and quote restoration, grounding cases, 12 wrong and 7 right work-mode quotes, board/text conflict | `tests/` (61 tests in all) |
+| **Property-based tests** | For about 1,500 random postings and random model answers per property (right, off by one, invented numbers, edited or invented quotes, wrong units, currencies and modes; traps such as relocation bonuses, full-time salaries, years, headcounts and company policy), eight properties hold. A published pay number is always a currency-marked amount in a real quote (P1). Unit and currency are stated in the quote (P2). Work mode comes from the board, or a real quote that supports the label (P3). Nothing is invented (P4). The check is idempotent (P5). Any changed number is rejected (P6). Trap sentences (negated, company-wide, customer visit, topic word), alone or in any combination and quoted whole or clipped, never publish a work mode (P7). A conflict is flagged exactly when a grounded text mode differs from the board (P8). | `tests/test_grounding_properties.py` |
+| **Adversarial set, real model** | 26 synthetic postings from invented companies, each built around one trap, run through the real Claude prompt and the grounding check. 8 are work-mode traps: not remote, hybrid as a topic, customer onsite, remote-first company, company office policy, a board/text conflict, and two positive controls. Result: **25/26**. On two of the new cases the model gave a wrong `onsite` and the gate dropped it. | `eval/adversarial.py` |
 | Hand labels | 15 real postings labelled by hand: **164/165** fields | `eval/score.py` |
 | Audit on every run | Every published value is re-checked on every run, including runs on new listings | `grounding.audit` |
 
 **What this does and doesn't establish:**
 - **Established:** a pay or work-mode value is never published without real supporting text in the posting, or the board's own field. This is guaranteed by the check, not by the model behaving, and the property tests exercise it on thousands of random inputs.
-- **Not established: that the supporting text is about this role.** The one adversarial failure is the model quoting "Our team works from our San Francisco office" to output `onsite` where the expected answer was empty. The quote is real, so the check accepts it. Whether a real sentence applies to this role is a judgement that only evals measure.
+- **Partly established: that the supporting text is about this role.** The scope checks reject negated cues, company-wide clauses, customer visits and topic words. They are word-list heuristics, though, not understanding. The one adversarial failure is "Our team works from our San Francisco office" giving `onsite` where the expected answer was empty. "Our team" is the intern's team, so this is borderline, and I left the label as written rather than tune the rule to it.
 - **Not established: that nothing is missed.** A value stated in the text can still come out empty. The adversarial set had 0 misses and the regex fallback catches some, but recall isn't guaranteed.
 - **The prompt alone isn't reliable for rules.** The v5 re-extraction again read "must be graduating in 2027" as the term, despite the prompt rule. A deterministic guard in `store.normalise` now handles it: a bare-year term that equals a graduation year and isn't in the title.
 
@@ -157,7 +164,7 @@ Latest run: 148 postings collapse to 128 unique texts, so 128 Claude calls for $
 | Field | Accuracy |
 |---|---|
 | term, season, year, pay min/max/unit, visa, grad years, technical | 15/15 |
-| work_mode | 15/15 |
+| work_mode | 15/15. Only 11 are independent: the 4 Palantir labels were set from Lever's board field, so they agree by construction. `score.py` prints both. |
 | category | 14/15 (an NVIDIA compiler role is labelled "other"; the model says backend, which the v3 definitions support) |
 | **overall** | **164/165 (99.4%)** with prompt v5, grounding and deduplication |
 

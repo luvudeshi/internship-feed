@@ -50,7 +50,8 @@ def run(args) -> int:
         "total_openings": len(records), "shown": len(shown),
         "string_requests": client.requests_made, "string_cache_hits": client.cache_hits,
         "string_billed": client.billed, "claude": claude_stats,
-        "grounding": {k: v for k, v in grounding.items() if k != "failures"} | {"failures": len(grounding["failures"])},
+        "grounding": {**{k: v for k, v in grounding.items() if k not in ("failures", "conflicts")},
+                      "failures": len(grounding["failures"]), "conflicts": len(grounding["conflicts"])},
         "diff": None if d is None else {k: len(v) for k, v in d.items()},
     }
 
@@ -80,7 +81,10 @@ def run(args) -> int:
           f"${claude_stats.get('cost_usd', 0):.4f}")
     g = grounding
     print(f"Grounding: pay {sum(g['pay'].values())} {g['pay']}, work mode {sum(g['work_mode'].values())} "
-          f"{g['work_mode']}, dropped as ungrounded {g['dropped']}, failed re-check {len(g['failures'])}")
+          f"{g['work_mode']}, board/text conflicts {len(g['conflicts'])}, dropped as ungrounded {g['dropped']}, "
+          f"failed re-check {len(g['failures'])}")
+    for label, c in g["conflicts"]:
+        print(f"  conflict {label}: board says {c['board']}, text says {c['text']} ({c['evidence']!r})")
     for row in g["failures"]:
         print("  !", row)
     return 2 if g["failures"] else 0

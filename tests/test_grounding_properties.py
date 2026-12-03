@@ -11,12 +11,15 @@ quotes, edited quotes, invented quotes, wrong units/currencies/modes). After `gr
   P4  ground() never invents: every published value was proposed by the model, the board or the regex
   P5  ground() is idempotent (running it twice changes nothing)
   P6  changing any grounded pay number by even 1 makes it unpublishable
+  P7  a published text work mode never rests on a negated cue, a company-wide policy sentence,
+      a customer visit or a topic word ("hybrid models"): such quotes alone never publish a mode
+  P8  a board/text conflict is flagged exactly when a grounded text mode differs from the board
 """
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from internfeed.extract import regex_pay
-from internfeed.grounding import (PAY_FIELDS, UNIT_WORDS, _DOLLARS, board_work_mode, ground,
+from internfeed.grounding import (PAY_FIELDS, UNIT_WORDS, _DOLLARS, board_work_mode, check_mode_in, ground,
                                   bound_amounts, mode_from_days, mode_supported, money_amounts,
                                   quote_in_text)
 
@@ -55,7 +58,14 @@ distractor = st.sampled_from([
     "Our 401(k) plan matches 4%.", "Valued at $2,000,000,000.", "Teams of 8-12 people.",
     "Our company encourages everyone to work from our offices.", "We work on hybrid climate models.",
     "You will go onsite to customers.", "Travel up to 25%.", "We are a remote-first company.",
+    "This role is not remote.", "This is a non-remote position.", "We build remote sensing tools.",
+    "All employees are in office 3 days a week.", "You will travel to client offices.",
 ])
+# sentences that must never on their own publish a work mode
+TRAPS = ["Our company encourages everyone to work from our offices.", "We work on hybrid climate models.",
+         "You will go onsite to customers.", "We are a remote-first company.", "This role is not remote.",
+         "This is a non-remote position.", "We build remote sensing tools.",
+         "All employees are in office 3 days a week.", "You will travel to client offices."]
 mode_sentence = st.sampled_from([
     ("In office 3-5 days a week in Austin, TX.", "hybrid"), ("In office 5 days a week.", "onsite"),
     ("This role is fully remote within the US.", "remote"), ("This is a hybrid role.", "hybrid"),
@@ -170,7 +180,7 @@ def test_p3_published_work_mode_is_grounded(c):
         assert out["work_mode_source"] == "text"
         ev = out["work_mode_evidence"]
         assert quote_in_text(ev, text), "P3: work-mode quote must be in the posting"
-        assert mode_supported(out["work_mode"], ev) or mode_from_days(ev) == out["work_mode"], \
+        assert check_mode_in(out["work_mode"], ev, text) == (out["work_mode"], "text"), \
             "P3: label must be supported by its quote"
 
 
@@ -212,3 +222,33 @@ def test_p6_any_changed_number_is_rejected(p, delta):
     assume(not any(same(lo + delta, a) for a, _ in money_amounts(s)))
     bad = ground(dict(good, pay_min=lo + delta), text)
     assert bad["pay_min"] is None, "P6: a changed number must be dropped"
+
+
+@SETTINGS
+@given(st.lists(st.sampled_from(TRAPS), min_size=1, max_size=4), st.data())
+def test_p7_traps_never_publish_a_work_mode(traps, data):
+    text = " ".join(traps)
+    words = text.split()
+    i = data.draw(st.integers(0, len(words) - 1))
+    j = data.draw(st.integers(i + 1, len(words)))
+    quote = data.draw(st.sampled_from([" ".join(words[i:j]), *traps]))
+    mode = data.draw(st.sampled_from(["onsite", "hybrid", "remote"]))
+    out = ground({k: None for k in PAY_FIELDS} | {"pay_evidence": None, "work_mode": mode,
+                                                   "work_mode_evidence": quote}, text)
+    assert out["work_mode"] is None, f"P7: {mode!r} published from {quote!r}"
+
+
+@SETTINGS
+@given(case())
+def test_p8_conflict_flag_is_exact(c):
+    text, f, extra = c
+    out, _ = run(text, f, extra)
+    board = board_work_mode(extra)
+    grounded = None
+    if f["work_mode"]:
+        m, why = check_mode_in(f["work_mode"], f["work_mode_evidence"], text)
+        grounded = m if why == "text" else None
+    want = bool(board and grounded and grounded != board)
+    assert bool(out.get("work_mode_conflict")) == want, "P8"
+    if want:
+        assert out["work_mode"] == board and out["work_mode_conflict"]["text"] == grounded

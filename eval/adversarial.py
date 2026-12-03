@@ -50,7 +50,8 @@ def main() -> int:
     cases = json.loads(CASES.read_text())
     postings = [Posting(company=c["id"].split("-")[0].title() + " (synthetic)", source="synthetic",
                         source_id=c["id"], title=c["title"], location=c["location"],
-                        date_posted=None, apply_url="", description=c["description"], extra={})
+                        date_posted=None, apply_url="", description=c["description"],
+                        extra=dict(c.get("extra", {})))
                 for c in cases]
     fields, stats = extract_all(postings)
 
@@ -70,6 +71,8 @@ def main() -> int:
         mode_kind = classify(exp["work_mode"], f.get("work_mode"))
         if mode_kind:
             problems.append(("work_mode", mode_kind))
+        if bool(c.get("expected_conflict")) != bool(f.get("work_mode_conflict")):
+            problems.append(("work_mode_conflict", "MISS" if c.get("expected_conflict") else "WRONG"))
         for _, kind in problems:
             counts[kind] += 1
         ok = not problems
@@ -87,7 +90,9 @@ def main() -> int:
         if f.get("work_mode_evidence"):
             print(f"           quote: \"{f['work_mode_evidence'][:140]}\"")
         if f.get("work_mode_dropped"):
-            print(f"           dropped by gate: {f['work_mode_dropped']}")
+            print(f"           dropped by gate: {f['work_mode_dropped']} ({f.get('work_mode_source')})")
+        if f.get("work_mode_conflict"):
+            print(f"           conflict flagged: {f['work_mode_conflict']}")
         for field, kind in problems:
             print(f"      -> {kind} {field}")
 
