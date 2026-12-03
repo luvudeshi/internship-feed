@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -29,6 +30,13 @@ def normalise(posting, fields: Optional[dict]) -> dict:
     for k in FIELD_KEYS:
         rec[k] = f.get(k)
     rec["intern_reason"] = (posting.extra or {}).get("intern_reason")
+    # Correction found by eval: the model often leaves `year` null even when the term or title
+    # says "Summer 2027". Fill it deterministically from term, then title (never the description,
+    # which can carry stale template years such as "2021 internship").
+    if rec.get("year") is None:
+        m = re.search(r"\b(20[2-3]\d)\b", f"{rec.get('term') or ''} {posting.title}")
+        if m:
+            rec["year"] = int(m.group(1))
     return rec
 
 

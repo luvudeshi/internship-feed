@@ -92,9 +92,9 @@ This is how roles whose title doesn't say "intern" are caught. For example, Pala
 | Greenhouse, Lever | 1 per company (the whole board with descriptions) |
 | Workday | 1 per 20 listings, plus 1 per job for the description |
 
-The first live run of all four sources used **81 String requests** and found **142 internships**: Stripe 18, Cloudflare 3, Palantir 46 and NVIDIA US 75. The target is under 150 requests per full run. Responses are cached in `cache/`, so re-runs cost 0 requests.
+A full run from scratch takes **84 String requests**: 2 Greenhouse, 1 Lever, 4 Workday list pages and 77 Workday detail pages. It finds **148 internships**: Stripe 18, Cloudflare 7, Palantir 46 and NVIDIA US 77. Of these, 112 are technical. The fetched count equals the site total for every source. Responses are cached in `cache/`, so re-runs cost 0 requests.
 
-Claude extraction uses `claude-haiku-5-5` ($0.10 / $0.50 per M tokens), one call per description. Results are cached by description hash, so unchanged postings are never re-sent. A full run is well under $2, and the exact figure is printed at the end of each run.
+Claude extraction uses `claude-haiku-5-5` ($0.10 / $0.50 per M tokens), one call per description. Results are cached by description hash, so unchanged postings are never re-sent. A measured full extraction used **147 calls, 474k input and 22k output tokens, for $0.058**. A re-run makes 0 calls.
 
 ## Change tracking
 
@@ -105,7 +105,16 @@ Each run is diffed against the previous snapshot. Postings are keyed by `(compan
 
 ## Extraction accuracy
 
-TBD (`eval/score.py`). 15 hand-labelled descriptions are compared field by field against the model output.
+`eval/labels.json` holds 15 descriptions labelled by hand from the saved text: 4 Stripe, 2 Cloudflare, 4 Palantir and 5 NVIDIA. Run `python -m internfeed run --all --format json && python eval/score.py`.
+
+| Field | Accuracy |
+|---|---|
+| term, season, year, pay min/max/unit, visa, grad years, technical | 15/15 |
+| work_mode | 13/15 (Cloudflare "in office 3–5 days": labelled hybrid, model says onsite) |
+| category | 12/15 (full-stack vs backend and "other" vs backend are judgment calls) |
+| **overall** | **160/165 (97.0%)** |
+
+Before the deterministic `year` fallback in `store.normalise` was added, `year` scored 7/11.
 
 ## Known gaps
 

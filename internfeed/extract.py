@@ -1,0 +1,232 @@
+"""Field extraction from job descriptions with Claude (structured JSON output) plus a regex pay check.
+
+Results are cached under cache/extract/ keyed by model + prompt version + title + description,
+so a re-run over unchanged postings makes zero model calls.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Optional
+
+from .string_client import ROOT, load_env
+
+MODEL = "claude-haiku-5-5"
+PRICE_IN, PRICE_OUT = 0.10 / 1e6, 0.50 / 1e6   # $/token, prompts under 100K tokens
+PROMPT_VERSION = "v1"
+CACHE = ROOT / "cache" / "extract"
+
+CATEGORIES = ["backend", "frontend", "full-stack", "mobile", "ML/AI", "data", "infrastructure",
+              "security", "quant", "hardware", "other"]
+FIELDS = ["category", "term", "season", "year", "pay_min", "pay_max", "pay_currency", "pay_unit",
+          "work_mode", "visa_sponsorship", "grad_years", "technical"]
+
+
+def _nullable(t: dict) -> dict:
+    return {"anyOf": [t, {"type": "null"}]}
+
+
+def _enum(values: list) -> dict:
+    return _nullable({"type": "string", "enum": values})
+
+
+SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": FIELDS,
+    "properties": {
+        "category": {"type": "string", "enum": CATEGORIES},
+        "term": _nullable({"type": "string"}),
+        "season": _enum(["summer", "fall", "winter", "spring", "year-round"]),
+        "year": _nullable({"type": "integer"}),
+        "pay_min": _nullable({"type": "number"}),
+        "pay_max": _nullable({"type": "number"}),
+        "pay_currency": _nullable({"type": "string"}),
+        "pay_unit": _enum(["hour", "week", "month", "year"]),
+        "work_mode": _enum(["onsite", "hybrid", "remote"]),
+        "visa_sponsorship": _enum(["yes", "no"]),
+        "grad_years": {"type": "array", "items": {"type": "integer"}},
+        "technical": {"type": "boolean"},
+    },
+}
+
+SYSTEM = f"""You extract structured facts from internship job postings.
+
+Rules:
+- Use only what the posting text states. Never guess. If the text does not say, return null
+  (or an empty list for grad_years).
+- category: exactly one of {", ".join(CATEGORIES)}. Pick by the work the intern will do.
+  Use "other" for non-engineering roles (product, business, finance, people, sales, marketing, ops).
+- term: the stated term in short free text, e.g. "Summer 2027", "Fall 2027 co-op, 6 months".
+  A year in the title (e.g. "Intern (2027)") counts as the year, but not as a season.
+- season: only when the text names a season or months that fall in one; "year-round" only if stated.
+- pay_min / pay_max: the stated pay range in numbers (a single figure sets both). pay_unit is the
+  period the figure is for; pay_currency is an ISO code like USD. If several ranges are given
+  for different locations, use the lowest min and highest max with the same unit.
+- work_mode: onsite, hybrid or remote only if the text says so (e.g. "in-office", "3 days a week").
+- visa_sponsorship: "yes" if the text says sponsorship is available, "no" if it says it is not.
+- grad_years: graduation years the posting explicitly accepts (e.g. "graduating Dec 2027 - Jun 2028" -> [2027, 2028]).
+- technical: true for software, hardware, data, ML, security or other engineering roles; false otherwise.
+"""
+
+
+class ExtractionError(RuntimeError):
+    pass
+
+
+# --- regex pay cross-check ---------------------------------------------------------------------
+_NUM = r"\$\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?([kK])?"
+PAY_RE = re.compile(
+    _NUM + r"(?:\s*(?:USD|CAD))?\s*(?:-|–|—|to)\s*" + _NUM +
+    r"(?:\s*(?:USD|CAD))?\s*(?:/|per|an|a)?\s*(hour|hr|month|mo|year|yr|annum|week)?",
+    re.I)
+SUFFIX_RE = re.compile(  # "20 USD – 71 USD" (NVIDIA hourly)
+    r"(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?(USD|CAD)\s*(?:-|–|—|to)\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?(?:USD|CAD)",
+    re.I)
+SINGLE_RE = re.compile(_NUM + r"(?:\s*(?:USD|CAD))?\s*(?:/|per|an|a)\s*(hour|hr|month|mo|year|yr|annum|week)\b", re.I)
+_UNIT = {"hour": "hour", "hr": "hour", "month": "month", "mo": "month", "year": "year", "yr": "year",
+         "annum": "year", "week": "week"}
+
+
+def _num(s: str, k: Optional[str]) -> float:
+    v = float(s.replace(",", ""))
+    return v * 1000 if k else v
+
+
+def _infer_unit(lo: float, unit: Optional[str]) -> Optional[str]:
+    if unit:
+        return _UNIT[unit.lower()]
+    if lo < 300:
+        return "hour"
+    if lo >= 20000:
+        return "year"
+    return None
+
+
+def regex_pay(text: str) -> Optional[dict]:
+    """Find pay ranges like "$45 - $60 per hour", "$8,000/month", "$120,000—$150,000 USD".
+
+    Returns {"min", "max", "unit"} spanning every range found with the same unit as the first.
+    """
+    found = []
+    for m in PAY_RE.finditer(text or ""):
+        lo, hi = _num(m.group(1), m.group(2)), _num(m.group(3), m.group(4))
+        if lo <= 0 or hi < lo:
+            continue
+        found.append((lo, hi, _infer_unit(lo, m.group(5))))
+    for m in SUFFIX_RE.finditer(text or ""):
+        lo, hi = _num(m.group(1), None), _num(m.group(3), None)
+        if 0 < lo <= hi:
+            unit = "hour" if re.search(r"hourly|per hour", text[max(0, m.start() - 80):m.start()], re.I) \
+                else _infer_unit(lo, None)
+            found.append((lo, hi, unit))
+    if not found:
+        for m in SINGLE_RE.finditer(text or ""):
+            v = _num(m.group(1), m.group(2))
+            found.append((v, v, _UNIT[m.group(3).lower()]))
+    if not found:
+        return None
+    unit = found[0][2]
+    same = [f for f in found if f[2] == unit]
+    return {"min": min(f[0] for f in same), "max": max(f[1] for f in same), "unit": unit}
+
+
+def _pay_agrees(fields: dict, rx: Optional[dict]) -> Optional[bool]:
+    if rx is None and fields.get("pay_min") is None:
+        return None
+    if rx is None or fields.get("pay_min") is None:
+        return False
+
+    def close(a, b):
+        return a is not None and b is not None and abs(a - b) <= 0.01 * max(abs(a), abs(b), 1)
+    return close(fields["pay_min"], rx["min"]) and close(fields.get("pay_max"), rx["max"])
+
+
+# --- model call ----------------------------------------------------------------------------------
+def _empty(note: str) -> dict:
+    d = {f: None for f in FIELDS}
+    d["grad_years"] = []
+    d["category"] = "other"
+    d["technical"] = None
+    d["extraction_note"] = note
+    return d
+
+
+def _user_prompt(p) -> str:
+    return (f"Company: {p.company}\nTitle: {p.title}\nLocation: {p.location}\n\n"
+            f"Description:\n{p.description}")
+
+
+def _key(p) -> str:
+    raw = json.dumps([MODEL, PROMPT_VERSION, p.title, p.location, p.description])
+    return hashlib.sha256(raw.encode()).hexdigest()[:24]
+
+
+def _call(client, p) -> tuple:
+    resp = client.messages.create(
+        model=MODEL,
+        max_tokens=2000,
+        system=SYSTEM,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
+        messages=[{"role": "user", "content": _user_prompt(p)}],
+    )
+    usage = (resp.usage.input_tokens, resp.usage.output_tokens)
+    if resp.stop_reason in ("refusal", "max_tokens"):
+        return _empty(f"stop_reason={resp.stop_reason}"), usage
+    text = next((b.text for b in resp.content if b.type == "text"), "")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return _empty("invalid JSON from model"), usage
+    return {f: data.get(f) for f in FIELDS}, usage
+
+
+def extract_all(postings: list, workers: int = 8) -> tuple:
+    """Return ([fields dict per posting, same order], stats)."""
+    stats = {"calls": 0, "cached": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0,
+             "model": MODEL}
+    results: list = [None] * len(postings)
+    todo = []
+    CACHE.mkdir(parents=True, exist_ok=True)
+    for i, p in enumerate(postings):
+        path = CACHE / f"{_key(p)}.json"
+        if path.exists():
+            results[i] = json.loads(path.read_text())
+            stats["cached"] += 1
+        else:
+            todo.append(i)
+
+    if todo:
+        load_env()
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            raise ExtractionError(
+                f"ANTHROPIC_API_KEY is not set: add it to .env to extract {len(todo)} uncached postings")
+        import anthropic
+        client = anthropic.Anthropic()
+
+        def work(i):
+            try:
+                return i, _call(client, postings[i])
+            except anthropic.APIError as e:
+                return i, (_empty(f"API error: {type(e).__name__}"), (0, 0))
+
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            for i, (fields, (tin, tout)) in ex.map(work, todo):
+                stats["calls"] += 1
+                stats["input_tokens"] += tin
+                stats["output_tokens"] += tout
+                results[i] = fields
+                if "extraction_note" not in fields:   # don't cache failures
+                    (CACHE / f"{_key(postings[i])}.json").write_text(json.dumps(fields))
+
+    for i, p in enumerate(postings):
+        rx = regex_pay(p.description)
+        results[i] = dict(results[i])
+        results[i]["pay_regex"] = rx
+        results[i]["pay_regex_agrees"] = _pay_agrees(results[i], rx)
+    stats["cost_usd"] = round(stats["input_tokens"] * PRICE_IN + stats["output_tokens"] * PRICE_OUT, 4)
+    return results, stats
